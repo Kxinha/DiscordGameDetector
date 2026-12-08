@@ -7,7 +7,7 @@ Crunchyroll e Spotify no navegador, e qualquer programa que você apontar. Em
 vez de esperar suporte, o daemon procura os processos e **fala o protocolo IPC
 do Discord direto**.
 
-[English](README.md) · [Releases](https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/releases) · [Relatar um problema](https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/issues/new/choose) · [Espelho no GitLab](https://gitlab.com/gabriel17166/discord-arrpc-detector-kde)
+[English](README.md) · [Releases](https://github.com/Kxinha/DiscordGameDetector/releases) · [Relatar um problema](https://github.com/Kxinha/DiscordGameDetector/issues/new/choose) · [Espelho no GitLab](https://gitlab.com/kxinha/discord-arrpc-detector-kde)
 
 Python puro (só biblioteca padrão), roda como serviço systemd de usuário e
 sobe sozinho no boot. Sem Node, sem arRPC oficial, sem plugin do Vencord.
@@ -71,7 +71,7 @@ nenhuma linha de código. Veja [O ícone de bandeja](#o-ícone-de-bandeja) e
 
 ### Pacote pronto
 
-Baixe da [página de releases](https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/releases):
+Baixe da [página de releases](https://github.com/Kxinha/DiscordGameDetector/releases):
 
 | Distro | Arquivo | Comando |
 |---|---|---|
@@ -101,14 +101,14 @@ Qualquer distro com systemd. Rode como usuário normal; o `sudo` só aparece se
 faltar alguma dependência ou o Vesktop.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Kxinha/DiscordGameDetector/main/install.sh | bash
 ```
 
 As opções vão **depois do pipe**, no `bash` (antes do `curl` elas não chegam
 ao instalador):
 
 ```bash
-URL=https://raw.githubusercontent.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/main/install.sh
+URL=https://raw.githubusercontent.com/Kxinha/DiscordGameDetector/main/install.sh
 curl -fsSL "$URL" | SKIP_VESKTOP=1 bash       # já usa outro cliente com o socket de IPC
 curl -fsSL "$URL" | SKIP_TRAY=1 bash          # sem o ícone de bandeja
 curl -fsSL "$URL" | DGP_VERSION=1.4.0 bash    # uma versão específica
@@ -117,7 +117,7 @@ curl -fsSL "$URL" | DGP_VERSION=1.4.0 bash    # uma versão específica
 Tudo pelo espelho no GitLab, script e release:
 
 ```bash
-curl -fsSL https://gitlab.com/gabriel17166/discord-arrpc-detector-kde/-/raw/main/install.sh | DGP_MIRROR=gitlab bash
+curl -fsSL https://gitlab.com/kxinha/discord-arrpc-detector-kde/-/raw/main/install.sh | DGP_MIRROR=gitlab bash
 ```
 
 O instalador:

@@ -4113,7 +4113,7 @@ def suggest_cli():
 # e as units (install.sh), o pacote da distro (pkexec, porque e root) ou o
 # AppImage. Nada e trocado sem conferir o sha256 que o GitHub publica para cada
 # arquivo da release (campo "digest"), ou o SHA256SUMS anexado a ela.
-REPO = "gabrielmf1998/Discord-Arrpc-Detector-KDE"
+REPO = "Kxinha/DiscordGameDetector"
 RELEASES_API = (os.environ.get("DGP_RELEASES_API")
                 or f"https://api.github.com/repos/{REPO}/releases/latest")
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"

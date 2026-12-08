@@ -32,7 +32,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 APP = "discord-game-presence"
 SERVICE = f"{APP}.service"
-PROJECT_URL = "https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE"
+PROJECT_URL = "https://github.com/Kxinha/DiscordGameDetector"
 
 HOME = pathlib.Path.home()
 CONFIG_HOME = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))

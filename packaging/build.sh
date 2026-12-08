@@ -19,7 +19,7 @@ VERSION="${VERSION:-$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$ROOT/discord-game-p
 RELEASE="${RELEASE:-1}"
 PKGNAME="discord-game-presence"
 MAINTAINER="kxinha <gabriel17166@gmail.com>"
-URL="https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE"
+URL="https://github.com/Kxinha/DiscordGameDetector"
 SUMMARY="Rich Presence for games and apps Discord ignores on Linux"
 
 DIST="$ROOT/dist"

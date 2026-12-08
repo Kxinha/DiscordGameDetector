@@ -2,7 +2,7 @@
 # Instalador do discord-game-presence: Vesktop nativo, daemon de Rich Presence
 # e o icone de bandeja que controla tudo.
 #
-#   curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Kxinha/DiscordGameDetector/main/install.sh | bash
 #
 # Opcoes, sempre do lado do bash:  curl ... | SKIP_VESKTOP=1 bash
 #   SKIP_VESKTOP=1      nao instala o Vesktop (ja usa outro cliente com IPC)
@@ -20,8 +20,8 @@
 # com systemd (Vesktop vai para /opt a partir do tarball oficial).
 set -euo pipefail
 
-REPO="gabrielmf1998/Discord-Arrpc-Detector-KDE"
-GITLAB="https://gitlab.com/gabriel17166/discord-arrpc-detector-kde"
+REPO="Kxinha/DiscordGameDetector"
+GITLAB="https://gitlab.com/kxinha/discord-arrpc-detector-kde"
 DGP_VERSION="${DGP_VERSION:-latest}"
 DGP_MIRROR="${DGP_MIRROR:-github}"
 case "$DGP_MIRROR:$DGP_VERSION" in

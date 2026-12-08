@@ -29,7 +29,7 @@
    ```bash
    rm -rf /tmp/rel && gh release download vX.Y.Z -D /tmp/rel
    (cd /tmp/rel && sha256sum -c SHA256SUMS)
-   glab release create vX.Y.Z /tmp/rel/* -R gabriel17166/discord-arrpc-detector-kde \
+   glab release create vX.Y.Z /tmp/rel/* -R kxinha/discord-arrpc-detector-kde \
         --name "Discord Arrpc Detector KDE X.Y.Z" --notes-file <(awk -v v=X.Y.Z \
         '/^## / { if (f) exit; if ($2 == v) { f = 1; next } } f' CHANGELOG.md)
    ```
