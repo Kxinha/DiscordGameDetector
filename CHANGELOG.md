@@ -2,7 +2,7 @@
 
 Release notes for each version. GitHub Actions publishes the section of a
 version as the notes of its release (see docs/RELEASING.md). Older versions
-are described on the [releases page](https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/releases).
+are described on the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases).
 
 ## 1.5.10
 
@@ -94,7 +94,7 @@ Counter-Strike 2: the Game State Integration file is now written when the daemon
 Counter-Strike 2 with map and score, Twitch, Netflix, Crunchyroll and Spotify in the browser, your own apps from a window, and the tray now says when Discord is the problem.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Kxinha/DiscordGameDetector/main/install.sh | bash
 ```
 
 Already on 1.4.x? The tray offers the update.

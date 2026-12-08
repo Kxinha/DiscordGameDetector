@@ -6,7 +6,7 @@ Minecraft with the server you are on, YouTube, YouTube Music, Twitch, Netflix,
 Crunchyroll and Spotify playing in your browser, Stremio, and any program you
 point it at.
 
-[Português](README.pt-BR.md) · [Releases](https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/releases) · [Report a problem](https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/issues/new/choose) · [GitLab mirror](https://gitlab.com/gabriel17166/discord-arrpc-detector-kde)
+[Português](README.pt-BR.md) · [Releases](https://github.com/Kxinha/DiscordGameDetector/releases) · [Report a problem](https://github.com/Kxinha/DiscordGameDetector/issues/new/choose) · [GitLab mirror](https://gitlab.com/kxinha/discord-arrpc-detector-kde)
 
 A small daemon written in plain Python (standard library only) finds the
 processes and media players, then talks to Discord's own IPC socket. It runs
@@ -66,13 +66,13 @@ Until then they stay off.
 Run it as your normal user; `sudo` only shows up when a dependency is missing.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Kxinha/DiscordGameDetector/main/install.sh | bash
 ```
 
 Options go **after the pipe**:
 
 ```bash
-URL=https://raw.githubusercontent.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/main/install.sh
+URL=https://raw.githubusercontent.com/Kxinha/DiscordGameDetector/main/install.sh
 curl -fsSL "$URL" | SKIP_VESKTOP=1 bash       # you already use a client with the IPC socket
 curl -fsSL "$URL" | SKIP_TRAY=1 bash          # no tray icon
 curl -fsSL "$URL" | DGP_VERSION=1.5.0 bash    # a specific version
@@ -81,7 +81,7 @@ curl -fsSL "$URL" | DGP_VERSION=1.5.0 bash    # a specific version
 Everything from the GitLab mirror instead:
 
 ```bash
-curl -fsSL https://gitlab.com/gabriel17166/discord-arrpc-detector-kde/-/raw/main/install.sh | DGP_MIRROR=gitlab bash
+curl -fsSL https://gitlab.com/kxinha/discord-arrpc-detector-kde/-/raw/main/install.sh | DGP_MIRROR=gitlab bash
 ```
 
 The installer detects the distro (Arch, Debian/Ubuntu, Fedora, openSUSE or
@@ -96,7 +96,7 @@ services. Running it again **updates**; the previous version is kept in
 
 ### Packages
 
-From the [releases page](https://github.com/gabrielmf1998/Discord-Arrpc-Detector-KDE/releases):
+From the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases):
 
 | Distro | File | Command |
 |---|---|---|
