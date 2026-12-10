@@ -4,6 +4,13 @@ Release notes for each version. GitHub Actions publishes the section of a
 version as the notes of its release (see docs/RELEASING.md). Older versions
 are described on the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases).
 
+## 1.5.11
+
+Updates and links use the current GitHub and GitLab account names.
+
+* The old account names only worked through redirects. The update check, the installer and the packages now point straight at the right place. Updating is recommended.
+* As atualizações e os links agora usam o nome atual da conta no GitHub e no GitLab. Recomendado atualizar.
+
 ## 1.5.10
 
 Lower CPU use while Discord Presence runs in the background.
