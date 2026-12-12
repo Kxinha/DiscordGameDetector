@@ -17,6 +17,7 @@ Requires:       gtk3
 Requires:       iproute
 Recommends:     libappindicator-gtk3
 Recommends:     librsvg2
+Recommends:     python3-pyside6
 
 %description
 Discord only detects games listed with a Windows or macOS executable, so
@@ -24,8 +25,8 @@ native Linux games, anything running under Proton and media apps are never
 picked up. This daemon watches the processes itself and speaks Discord's IPC
 protocol directly, publishing the presence.
 
-A GTK3 tray icon (no Qt, no windows) controls which apps Discord can see, the
-icon look, and autostart.
+A GTK3 tray icon controls which apps Discord can see, the icon look, and
+autostart. Its one window, for adding an app, is Qt when PySide6 is there.
 
 %prep
 %setup -q -c

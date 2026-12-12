@@ -4,6 +4,13 @@ Release notes for each version. GitHub Actions publishes the section of a
 version as the notes of its release (see docs/RELEASING.md). Older versions
 are described on the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases).
 
+## Unreleased
+
+The window for adding an app is now a Qt window that follows the Plasma theme.
+
+* It runs as a process of its own only while it is open, so the tray itself still loads no Qt. It needs PySide6, which the installer adds on KDE Plasma and the .deb and .rpm recommend; without it the GTK window is used as before.
+* A janela de adicionar app agora é em Qt e segue o tema do Plasma (precisa do PySide6; sem ele continua a janela GTK).
+
 ## 1.5.11
 
 Updates and links use the current GitHub and GitLab account names.

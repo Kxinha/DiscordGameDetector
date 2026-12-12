@@ -142,7 +142,7 @@ The tray tells you when no socket exists and why (see below).
 | **Discord: Vesktop ready** | which client is taking Rich Presence. When there is no socket it reads **⚠ Discord not found** or **⚠ Vesktop has Rich Presence off**, and **How to fix this** explains the exact setting |
 | **Pause presence** | 15 minutes, 1 hour, 4 hours or until you resume; survives a reboot |
 | **Apps Discord can see** | turn each app on or off; `• showing` marks what is published now |
-| ↳ **Add your own app…** | the window in the screenshot: pick a running program, write the text, paste an Application ID. It checks the ID with Discord and shows "Friends will see: Playing *name*" before you save |
+| ↳ **Add your own app…** | the window in the screenshot: pick a running program, write the text, paste an Application ID. It checks the ID with Discord and shows "Friends will see: Playing *name*" before you save. It is a Qt window when PySide6 is installed (the installer adds it on KDE Plasma), GTK otherwise |
 | ↳ **Edit an app** | change an app you added, or the Application ID of a site |
 | ↳ **Add a running app** | scans running programs against Discord's list and adds what it recognizes in one click, with the right ID and icon |
 | **Presence details** | per app: everything, nothing clickable, or only the app name; cover, links, buttons, timer; for media, paused, ads, browsing, search. Applied live, without reconnecting |
@@ -347,7 +347,7 @@ systemctl --user daemon-reload
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests          # rules, YouTube, sites, CS2, tabs, IPC, options, updates, tray report
+python3 -m unittest discover -s tests          # rules, YouTube, sites, CS2, tabs, IPC, options, updates, tray report, Qt window
 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
       --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
       python3 tests/e2e_fake_discord.py        # the whole daemon against a fake Discord
