@@ -94,7 +94,7 @@ Section: utils
 Priority: optional
 Architecture: all
 Depends: python3, python3-gi, gir1.2-gtk-3.0, iproute2, systemd
-Recommends: gir1.2-ayatanaappindicator3-0.1, librsvg2-common
+Recommends: gir1.2-ayatanaappindicator3-0.1, librsvg2-common, python3-pyside6.qtwidgets
 Maintainer: $MAINTAINER
 Homepage: $URL
 Description: $SUMMARY
@@ -103,8 +103,8 @@ Description: $SUMMARY
  picked up. This daemon watches the processes itself and speaks Discord's
  IPC protocol directly.
  .
- A GTK3 tray icon (no Qt, no windows) controls which apps Discord can see,
- the icon look, and autostart.
+ A GTK3 tray icon controls which apps Discord can see, the icon look, and
+ autostart. Its one window, for adding an app, is Qt when PySide6 is there.
 EOF
 
     cat > "$payload/DEBIAN/postinst" <<'EOF'
@@ -150,6 +150,7 @@ depend = gtk3
 depend = iproute2
 depend = libayatana-appindicator
 depend = librsvg
+optdepend = pyside6: the add-app window in Qt (GTK without it)
 EOF
 
     cat > "$payload/.INSTALL" <<'EOF'

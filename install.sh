@@ -104,8 +104,8 @@ pkg_install() {
 }
 
 # ---------------------------------------------------------------- dependencias
-# O tray e GTK3 + AppIndicator (nada de Qt), entao precisa do PyGObject, do
-# binding do indicador e do librsvg para desenhar os icones em SVG.
+# O tray e GTK3 + AppIndicator, entao precisa do PyGObject, do binding do
+# indicador e do librsvg para desenhar os icones em SVG.
 install_deps() {
     local distro="$1"
     case "$distro" in
@@ -122,6 +122,22 @@ install_deps() {
         *)      warn "instale manualmente: python3, iproute2 (ss), curl, PyGObject, GTK3, AppIndicator, librsvg" ;;
     esac
     command -v busctl >/dev/null || warn "busctl ausente: Stremio e YouTube Music nao funcionarao"
+    install_qt_window "$distro"
+}
+
+# A janela de adicionar app fica em Qt (PySide6) quando ele existe; no KDE o Qt
+# ja esta instalado, entao so falta o PySide6. Fora do KDE fica a janela GTK.
+# Opcional: se o pacote nao existir na distro, a instalacao segue.
+install_qt_window() {
+    case "${XDG_CURRENT_DESKTOP:-}" in *KDE*) ;; *) return 0 ;; esac
+    python3 -c 'import PySide6.QtWidgets' 2>/dev/null && return 0
+    case "$1" in
+        arch)   pkg_install arch pyside6 ;;
+        debian) pkg_install debian python3-pyside6.qtwidgets ;;
+        fedora) pkg_install fedora python3-pyside6 ;;
+        suse)   pkg_install suse python3-pyside6 ;;
+        *)      return 0 ;;
+    esac || warn "PySide6 nao instalado: a janela de adicionar app fica em GTK"
 }
 
 # ------------------------------------------------------------------- Vesktop

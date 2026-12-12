@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Tray icon for the Discord presence daemon.
 
-GTK3 + AppIndicator, no Qt. The menu is the interface; the only window is
-the one that takes an Application ID, since a menu cannot take text.
+GTK3 + AppIndicator. The menu is the interface; the only window is the one
+that takes an Application ID, since a menu cannot take text. That window is
+Qt (PySide6) when it is installed, run as a process of its own only while it
+is open, so the tray itself never loads Qt; without PySide6 it is GTK.
 It drives the systemd user service, decides which apps Discord gets to see,
 and keeps its own look in the same config file the daemon reads.
 """
@@ -19,16 +21,21 @@ import sys
 import threading
 import time
 
-import gi
+# "--app-window JSON" is the Qt window for adding an app, started by the tray: no GTK there
+QT_CHILD = sys.argv[1:2] == ["--app-window"]
+if not QT_CHILD:
+    import gi
 
-gi.require_version("Gtk", "3.0")
-try:  # the maintained fork on most distros, the old name on the rest
-    gi.require_version("AyatanaAppIndicator3", "0.1")
-    from gi.repository import AyatanaAppIndicator3 as AppIndicator3
-except (ImportError, ValueError):
-    gi.require_version("AppIndicator3", "0.1")
-    from gi.repository import AppIndicator3
-from gi.repository import GLib, Gtk  # noqa: E402
+    gi.require_version("Gtk", "3.0")
+    try:  # the maintained fork on most distros, the old name on the rest
+        gi.require_version("AyatanaAppIndicator3", "0.1")
+        from gi.repository import AyatanaAppIndicator3 as AppIndicator3
+    except (ImportError, ValueError):
+        gi.require_version("AppIndicator3", "0.1")
+        from gi.repository import AppIndicator3
+    from gi.repository import GLib, Gtk  # noqa: E402
+else:
+    AppIndicator3 = GLib = Gtk = None
 
 APP = "discord-game-presence"
 SERVICE = f"{APP}.service"
@@ -521,7 +528,281 @@ def clean_log(lines, names):
     return out
 
 
-class AppWindow(Gtk.Window):
+APP_WINDOW_INTRO = ("Discord shows the name of the application that owns the ID. Create one "
+                    "named like the app (“Twitch”, “My Game”) in the Developer "
+                    "Portal, then copy its Application ID from General Information.")
+
+
+def running_programs(daemon):
+    """Programs open now that are worth naming: the user's own, not the
+    desktop's (anything a game, launcher or Wine starts)."""
+    if not daemon or not hasattr(daemon, "processes"):
+        return []
+    system = getattr(daemon, "SYSTEM_PREFIXES", ("/usr/",))
+    names = set()
+    for proc in daemon.processes():
+        name = getattr(proc, "prog", "") or ""
+        exe = getattr(proc, "exe", "") or ""
+        if not name or name in getattr(daemon, "SHELL_NAMES", ()):
+            continue
+        if exe.startswith(system) and not name.lower().endswith(".exe"):
+            continue
+        names.add(name)
+    return sorted(names, key=str.lower)
+
+
+def program_open_text(daemon, name):
+    """The hint under the program name: is it open right now?"""
+    if not name or not daemon or not hasattr(daemon, "is_running"):
+        return ""
+    try:
+        hit = daemon.is_running(name, {"exe": name})
+    except Exception:
+        hit = False
+    return "Open right now" if hit else "Not open right now"
+
+
+def app_id_problem(value):
+    """What is wrong with a typed Application ID, or "" while it can be checked."""
+    if value and not APP_ID.fullmatch(value):
+        return "An Application ID is only digits, 17 to 21 of them"
+    return ""
+
+
+def look_up_app_id(value):
+    """Public application info from Discord: (text for the window, icon URL or None)."""
+    url = f"https://discord.com/api/v9/applications/{value}/rpc"
+    info, error = None, None
+    try:
+        import urllib.request
+        request = urllib.request.Request(url, headers={"User-Agent": "discord-game-presence"})
+        with urllib.request.urlopen(request, timeout=8) as reply:
+            info = json.loads(reply.read(1 << 16))
+    except Exception as exc:  # 404 for an unknown id, or no network
+        error = exc
+    if isinstance(info, dict) and info.get("name"):
+        icon = (f"https://cdn.discordapp.com/app-icons/{value}/{info['icon']}.png"
+                if info.get("icon") else None)
+        return f"Friends will see: Playing {info['name']}", icon
+    if getattr(error, "code", None) == 404:
+        return "Discord does not know this Application ID", None
+    return "Could not check it now (offline?). It can still be saved.", None
+
+
+def save_app_entry(proc, id_only, label, app_id, program="", details="", state="", icon=None):
+    """Write what the add-app window took into the config and restart the daemon.
+
+    id_only gives the built-in entry proc its own Application ID; otherwise
+    program is a program of the user's own (proc is the old name when editing).
+    """
+    config = read_config()
+    games = config.setdefault("games", {})
+    if id_only:
+        entry = games.setdefault(proc, {})
+        entry.update(client_id=app_id, enabled=True)
+        if icon and not entry.get("large_image"):
+            entry["large_image"] = icon
+        name = label or proc
+    else:
+        details = details or program
+        entry = {"client_id": app_id, "exe": program, "details": details,
+                 "state": state or "Playing", "large_text": details, "enabled": True}
+        old = games.get(proc) if proc else None
+        if isinstance(old, dict):
+            entry = {**old, **entry}
+        if icon and not entry.get("large_image"):
+            entry["large_image"] = icon
+        if proc and proc != program:
+            games.pop(proc, None)
+        games[program] = entry
+        name = details
+    entry["manual_client_id"] = app_id
+    write_config(config)
+    restart_daemon()
+    notify(f"{name} saved. Discord will show it while it is open.")
+    return name
+
+
+def qt_window_possible():
+    """PySide6 is there and a display to show it on (checked without importing Qt)."""
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return False
+    try:
+        return importlib.util.find_spec("PySide6") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def make_qt_app_window(spec, daemon):
+    """The add-app window in Qt, so it looks like the rest of a Plasma desktop.
+
+    spec has proc, entry, id_only and label, as the tray passes them. The
+    dialog ends with Accepted after saving.
+    """
+    from PySide6.QtCore import QRegularExpression, QSize, Qt, Signal
+    from PySide6.QtGui import QFont, QIcon, QPalette, QRegularExpressionValidator
+    from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+                                   QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
+                                   QVBoxLayout)
+
+    class QtAppWindow(QDialog):
+        looked_up = Signal(int, str, object)
+
+        def __init__(self):
+            super().__init__()
+            self.proc, self.id_only = spec.get("proc"), bool(spec.get("id_only"))
+            self.label = spec.get("label")
+            entry = spec.get("entry") or {}
+            self.found_icon, self.serial = None, 0
+            title = (f"{self.label or self.proc}: set Application ID" if self.id_only
+                     else "Discord Presence: add an app")
+            self.setWindowTitle(title)
+            icon = QIcon(app_icon()) if os.path.isabs(app_icon()) else QIcon.fromTheme(APP)
+            self.setWindowIcon(icon)
+            self.setMinimumWidth(560)
+
+            def dim(text=""):
+                widget = QLabel(text)
+                widget.setWordWrap(True)
+                widget.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+                return widget
+
+            top = QHBoxLayout()
+            top.setSpacing(16)
+            picture = QLabel()
+            picture.setPixmap(icon.pixmap(QSize(56, 56)))
+            picture.setAlignment(Qt.AlignmentFlag.AlignTop)
+            top.addWidget(picture)
+            head = QVBoxLayout()
+            head.setSpacing(4)
+            heading = QLabel(f"Application ID for {self.label or self.proc}" if self.id_only
+                             else "Add an app")
+            font = QFont(heading.font())
+            font.setPointSizeF(font.pointSizeF() * 1.35)
+            font.setWeight(QFont.Weight.DemiBold)
+            heading.setFont(font)
+            head.addWidget(heading)
+            intro = dim(APP_WINDOW_INTRO)
+            intro.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            head.addWidget(intro)
+            top.addLayout(head, 1)
+
+            form = QFormLayout()
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            form.setHorizontalSpacing(12)
+            form.setVerticalSpacing(8)
+            if not self.id_only:
+                self.program = QComboBox()
+                self.program.setEditable(True)
+                self.program.addItems(running_programs(daemon))
+                self.program.setCurrentText(entry.get("exe") or self.proc or "")
+                self.program.lineEdit().setPlaceholderText("process name, e.g. MyGame.exe")
+                self.program.currentTextChanged.connect(self.check_running)
+                form.addRow("Program", self.program)
+                self.running = dim()
+                form.addRow("", self.running)
+                self.details = QLineEdit(entry.get("details") or "")
+                self.details.setPlaceholderText("first line, e.g. the game name")
+                form.addRow("Text on your profile", self.details)
+                state = entry.get("state")
+                self.state = QLineEdit(state if isinstance(state, str) else "Playing")
+                form.addRow("Second line", self.state)
+
+            self.app_id = QLineEdit(entry.get("client_id") or "")
+            self.app_id.setPlaceholderText("17 to 21 digits")
+            self.app_id.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,21}")))
+            self.app_id.textChanged.connect(self.on_id_changed)
+            portal = QPushButton(QIcon.fromTheme("internet-services"), "Open Developer Portal")
+            portal.setAutoDefault(False)
+            portal.clicked.connect(lambda: open_path(DEVELOPER_PORTAL))
+            row = QHBoxLayout()
+            row.addWidget(self.app_id, 1)
+            row.addWidget(portal)
+            form.addRow("Application ID", row)
+            self.id_info = dim()
+            form.addRow("", self.id_info)
+
+            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
+                                       | QDialogButtonBox.StandardButton.Cancel)
+            self.save_button = buttons.button(QDialogButtonBox.StandardButton.Save)
+            self.save_button.setDefault(True)
+            buttons.accepted.connect(self.on_save)
+            buttons.rejected.connect(self.reject)
+
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(22, 20, 22, 16)
+            layout.setSpacing(16)
+            layout.addLayout(top)
+            layout.addLayout(form)
+            layout.addWidget(buttons)
+
+            self.looked_up.connect(self.show_lookup)
+            self.on_id_changed()
+            if not self.id_only:
+                self.check_running()
+            (self.app_id if self.id_only else self.program).setFocus()
+
+        def check_running(self, *_):
+            self.running.setText(program_open_text(daemon, self.program.currentText().strip()))
+
+        def on_id_changed(self, *_):
+            value = self.app_id.text().strip()
+            self.found_icon = None
+            self.serial += 1
+            problem = app_id_problem(value)
+            if not value or problem:
+                self.id_info.setText(problem)
+                return
+            self.id_info.setText("Checking with Discord…")
+            serial = self.serial
+            threading.Thread(target=lambda: self.looked_up.emit(serial, *look_up_app_id(value)),
+                             daemon=True).start()
+
+        def show_lookup(self, serial, text, icon):
+            if serial == self.serial:
+                self.id_info.setText(text)
+                self.found_icon = icon
+
+        def on_save(self):
+            app_id = self.app_id.text().strip()
+            if not APP_ID.fullmatch(app_id):
+                self.id_info.setText("Paste the Application ID first")
+                self.app_id.setFocus()
+                return
+            if self.id_only:
+                save_app_entry(self.proc, True, self.label, app_id, icon=self.found_icon)
+            else:
+                program = self.program.currentText().strip()
+                if not program:
+                    self.running.setText("Type or pick the program first")
+                    self.program.setFocus()
+                    return
+                save_app_entry(self.proc, False, self.label, app_id, program,
+                               self.details.text().strip(), self.state.text().strip(),
+                               self.found_icon)
+            self.accept()
+
+    return QtAppWindow()
+
+
+def qt_app_window_main(raw):
+    """--app-window JSON: 0 when something was saved, 1 when closed, 2 when Qt cannot run."""
+    try:
+        spec = json.loads(raw)
+        from PySide6.QtWidgets import QApplication, QDialog
+    except (ImportError, ValueError):
+        return 2
+    app = QApplication.instance() or QApplication([sys.argv[0]])
+    app.setApplicationName("Discord Presence")
+    app.setDesktopFileName("discord-presence-tray")
+    window = make_qt_app_window(spec if isinstance(spec, dict) else {}, load_daemon())
+    window.show()
+    window.raise_()
+    window.activateWindow()
+    return 0 if window.exec() == QDialog.DialogCode.Accepted else 1
+
+
+class AppWindow(Gtk.Window if Gtk else object):
     """Add a program of your own, or give a built-in entry its Application ID.
 
     The one window the tray has: an Application ID has to be pasted, and a
@@ -551,10 +832,7 @@ class AppWindow(Gtk.Window):
                 widget.get_style_context().add_class("dim-label")
             return widget
 
-        intro = ("Discord shows the name of the application that owns the ID. Create one "
-                 "named like the app (“Twitch”, “My Game”) in the Developer "
-                 "Portal, then copy its Application ID from General Information.")
-        grid.attach(label(intro, wrap=True, dim=True), 0, row, 3, 1)
+        grid.attach(label(APP_WINDOW_INTRO, wrap=True, dim=True), 0, row, 3, 1)
         row += 1
 
         if not id_only:
@@ -616,43 +894,19 @@ class AppWindow(Gtk.Window):
         self.show_all()
 
     def running_programs(self):
-        """Programs open now that are worth naming: the user's own, not the
-        desktop's (anything a game, launcher or Wine starts)."""
-        daemon = self.tray.daemon
-        if not daemon or not hasattr(daemon, "processes"):
-            return []
-        system = getattr(daemon, "SYSTEM_PREFIXES", ("/usr/",))
-        names = set()
-        for proc in daemon.processes():
-            name = getattr(proc, "prog", "") or ""
-            exe = getattr(proc, "exe", "") or ""
-            if not name or name in getattr(daemon, "SHELL_NAMES", ()):
-                continue
-            if exe.startswith(system) and not name.lower().endswith(".exe"):
-                continue
-            names.add(name)
-        return sorted(names, key=str.lower)
+        return running_programs(self.tray.daemon)
 
     def check_running(self):
-        name = self.program.get_child().get_text().strip()
-        daemon = self.tray.daemon
-        if not name or not daemon or not hasattr(daemon, "is_running"):
-            self.running.set_text("")
-            return
-        try:
-            hit = daemon.is_running(name, {"exe": name})
-        except Exception:
-            hit = False
-        self.running.set_text("Open right now" if hit else "Not open right now")
+        self.running.set_text(program_open_text(self.tray.daemon,
+                                                self.program.get_child().get_text().strip()))
 
     def on_id_changed(self):
         value = self.app_id.get_text().strip()
         self.found_icon = None
         self.lookup_serial += 1
-        if not value:
-            self.id_info.set_text("")
-        elif not APP_ID.fullmatch(value):
-            self.id_info.set_text("An Application ID is only digits, 17 to 21 of them")
+        problem = app_id_problem(value)
+        if not value or problem:
+            self.id_info.set_text(problem)
         else:
             self.id_info.set_text("Checking with Discord…")
             serial = self.lookup_serial
@@ -660,29 +914,12 @@ class AppWindow(Gtk.Window):
 
     def lookup(self, value, serial):
         """Public application info: the name friends will see, and its icon."""
-        url = f"https://discord.com/api/v9/applications/{value}/rpc"
-        info, error = None, None
-        try:
-            import urllib.request
-            request = urllib.request.Request(url, headers={"User-Agent": "discord-game-presence"})
-            with urllib.request.urlopen(request, timeout=8) as reply:
-                info = json.loads(reply.read(1 << 16))
-        except Exception as exc:  # 404 for an unknown id, or no network
-            error = exc
-        GLib.idle_add(self.show_lookup, value, serial, info, error)
+        GLib.idle_add(self.show_lookup, serial, *look_up_app_id(value))
 
-    def show_lookup(self, value, serial, info, error):
-        if serial != self.lookup_serial:
-            return False
-        if isinstance(info, dict) and info.get("name"):
-            self.id_info.set_text(f"Friends will see: Playing {info['name']}")
-            if info.get("icon"):
-                self.found_icon = (f"https://cdn.discordapp.com/app-icons/{value}/"
-                                   f"{info['icon']}.png")
-        elif getattr(error, "code", None) == 404:
-            self.id_info.set_text("Discord does not know this Application ID")
-        else:
-            self.id_info.set_text("Could not check it now (offline?). It can still be saved.")
+    def show_lookup(self, serial, text, icon):
+        if serial == self.lookup_serial:
+            self.id_info.set_text(text)
+            self.found_icon = icon
         return False
 
     def on_save(self):
@@ -690,36 +927,16 @@ class AppWindow(Gtk.Window):
         if not APP_ID.fullmatch(app_id):
             self.id_info.set_text("Paste the Application ID first")
             return
-        config = read_config()
-        games = config.setdefault("games", {})
         if self.id_only:
-            entry = games.setdefault(self.proc, {})
-            entry.update(client_id=app_id, enabled=True)
-            if self.found_icon and not entry.get("large_image"):
-                entry["large_image"] = self.found_icon
-            name = self.label or self.proc
+            save_app_entry(self.proc, True, self.label, app_id, icon=self.found_icon)
         else:
             program = self.program.get_child().get_text().strip()
             if not program:
                 self.running.set_text("Type or pick the program first")
                 return
-            details = self.details.get_text().strip() or program
-            entry = {"client_id": app_id, "exe": program, "details": details,
-                     "state": self.state.get_text().strip() or "Playing",
-                     "large_text": details, "enabled": True}
-            old = games.get(self.proc) if self.proc else None
-            if isinstance(old, dict):
-                entry = {**old, **entry}
-            if self.found_icon and not entry.get("large_image"):
-                entry["large_image"] = self.found_icon
-            if self.proc and self.proc != program:
-                games.pop(self.proc, None)
-            games[program] = entry
-            name = details
-        entry["manual_client_id"] = app_id
-        write_config(config)
-        restart_daemon()
-        notify(f"{name} saved. Discord will show it while it is open.")
+            save_app_entry(self.proc, False, self.label, app_id, program,
+                           self.details.get_text().strip(), self.state.get_text().strip(),
+                           self.found_icon)
         self.tray.config = read_config()
         self.tray.rebuild_menu()
         self.tray.refresh()
@@ -1043,6 +1260,9 @@ class Tray:
         return menu
 
     def open_app_window(self, proc=None, game=None, id_only=False, label=None):
+        child = getattr(self, "qt_window", None)
+        if child is not None and child.poll() is None:
+            return  # the Qt window is already open
         window = getattr(self, "app_window", None)
         if window is not None and window.get_visible():
             window.present()
@@ -1050,7 +1270,34 @@ class Tray:
         entry = dict((self.config.get("games") or {}).get(proc) or {}) if proc else {}
         if game:
             entry = {**{k: v for k, v in game.items() if isinstance(v, (str, bool))}, **entry}
+        args = (proc, entry, id_only, label)
+        if qt_window_possible():
+            spec = json.dumps({"proc": proc, "entry": entry, "id_only": id_only, "label": label})
+            try:
+                child = subprocess.Popen([sys.executable, str(pathlib.Path(__file__).resolve()),
+                                          "--app-window", spec])
+            except OSError:
+                child = None
+            if child is not None:
+                self.qt_window = child
+                threading.Thread(target=self.wait_qt_window, args=(child, args), daemon=True).start()
+                return
         self.app_window = AppWindow(self, proc, entry, id_only=id_only, label=label)
+
+    def wait_qt_window(self, child, args):
+        code = child.wait()
+        GLib.idle_add(self.qt_window_closed, code, args)
+
+    def qt_window_closed(self, code, args):
+        self.qt_window = None
+        if code == 0:      # saved: the daemon restarts on its own, the menu follows
+            self.config = read_config()
+            self.rebuild_menu()
+            self.refresh()
+        elif code != 1:    # Qt could not start after all: the GTK window
+            proc, entry, id_only, label = args
+            self.app_window = AppWindow(self, proc, entry, id_only=id_only, label=label)
+        return False
 
     def build_remove_menu(self):
         menu = Gtk.Menu()
@@ -1986,4 +2233,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if QT_CHILD:
+        sys.exit(qt_app_window_main(sys.argv[2] if len(sys.argv) > 2 else "{}"))
     main()

@@ -12,9 +12,11 @@ do Discord direto**.
 Python puro (só biblioteca padrão), roda como serviço systemd de usuário e
 sobe sozinho no boot. Sem Node, sem arRPC oficial, sem plugin do Vencord.
 
-Vem com um **ícone de bandeja** (GTK3 + AppIndicator, nada de Qt): quais apps
-o Discord enxerga, aparência do ícone, início automático, tudo pelo menu. A
-única janela é a de adicionar um app seu, porque um menu não recebe texto.
+Vem com um **ícone de bandeja** (GTK3 + AppIndicator): quais apps o Discord
+enxerga, aparência do ícone, início automático, tudo pelo menu. A única janela
+é a de adicionar um app seu, porque um menu não recebe texto; ela é em Qt
+quando o PySide6 está instalado (o instalador coloca no KDE Plasma) e em GTK
+nos outros casos.
 
 ![Adicionando um app próprio pela bandeja](docs/screenshots/add-app.png)
 
@@ -685,7 +687,7 @@ systemctl --user daemon-reload
 
 ```
 discord-game-presence.py                   o daemon
-discord-presence-tray.py                   o ícone de bandeja (GTK3, sem Qt)
+discord-presence-tray.py                   o ícone de bandeja (GTK3; a janela de adicionar app em Qt)
 install.sh                                 instalador multi-distro
 INSTALAR.txt                               instalação manual, passo a passo
 docs/config.exemplo.json                   modelo de configuração
@@ -706,7 +708,7 @@ packaging/rpm|arch|appimage|files/         spec, PKGBUILD, AppRun e units de /us
 ### Testes
 
 ```bash
-python3 -m unittest discover -s tests          # regras, YouTube, sites, CS2, abas, IPC, opções, atualização, relatório
+python3 -m unittest discover -s tests          # regras, YouTube, sites, CS2, abas, IPC, opções, atualização, relatório, janela Qt
 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
       --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
       python3 tests/e2e_fake_discord.py        # o daemon inteiro contra um Discord falso
