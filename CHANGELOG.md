@@ -4,12 +4,18 @@ Release notes for each version. GitHub Actions publishes the section of a
 version as the notes of its release (see docs/RELEASING.md). Older versions
 are described on the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases).
 
-## Unreleased
+## 1.6.0
 
-The window for adding an app is now a Qt window that follows the Plasma theme.
+Every game shows up by itself, including the ones Discord does not know.
 
-* It runs as a process of its own only while it is open, so the tray itself still loads no Qt. It needs PySide6, which the installer adds on KDE Plasma and the .deb and .rpm recommend; without it the GTK window is used as before.
-* A janela de adicionar app agora é em Qt e segue o tema do Plasma (precisa do PySide6; sem ele continua a janela GTK).
+* **Every game in Discord's list, automatically.** Steam games are recognized by their Steam ID (the `SteamLaunch AppId=N` that Steam puts around every game, native or Proton), which also covers games with no executable in Discord's list at all. Games started elsewhere (Heroic, Lutris, Bottles, Wine, native) are matched by their program with arRPC's rules. They show up with the name and icon Discord already has, the play time since you pressed Play, and the game's own process ID; they clear a couple of seconds after the game closes.
+* **Games Discord does not know, under their own name.** Your own games, Steam games missing from Discord's list and anything with a menu shortcut in the Game category show up as "Playing *the game's name*" through one application of yours: paste its ID once in **Apps Discord can see → Games Discord doesn't know**. Discord's client shows the name sent with the activity instead of the application's (see docs/AUTO-DETECTION.md).
+* **Control from the tray.** **Every game Discord knows (automatic)** turns it on or off, and **Games found automatically** lists what is open: untick a game to keep it off your profile, tick it again under Hidden to bring it back. Changes apply in seconds without restarting the daemon.
+* Apps with their own entry (CS2, Minecraft, Roblox, L4D2, GTA SA, RuneScape, TBH) keep their detailed presence, and turning one of them off also keeps the automatic one away.
+* Discord's list (13 MB) is downloaded once a week and turned into a 5 MB index by a separate process, so the daemon stays as small as before. `--scan` lists the games found and why.
+* The window for adding an app is now a Qt window that follows the Plasma theme (needs PySide6, which the installer adds on KDE Plasma; without it the GTK window is used as before).
+
+* Todo jogo que o Discord conhece aparece sozinho: os da Steam pelo ID da Steam (nativos ou Proton, até os sem executável na base), os outros pelo programa. Jogos que o Discord não conhece (os seus, os da Steam fora da base, os com atalho de jogo no menu) aparecem com o nome deles por um único app seu. Na bandeja dá para desligar tudo ou esconder um jogo só. A janela de adicionar app agora é em Qt.
 
 ## 1.5.11
 

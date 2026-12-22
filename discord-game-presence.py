@@ -4,7 +4,9 @@
 A base de jogos detectaveis do Discord so lista executaveis win32/darwin (ou
 nenhum), entao nem o cliente nativo do RuneScape nem jogos rodando sob Proton
 sao reconhecidos. Este daemon procura os processos, fala o protocolo IPC do
-Discord direto e publica a presenca enquanto o jogo estiver aberto.
+Discord direto e publica a presenca enquanto o jogo estiver aberto: os da
+tabela GAMES, com detalhes proprios, e qualquer outro que a base do Discord
+conheca (pela Steam ou pelo executavel, veja "deteccao automatica").
 
     discord-game-presence            roda o daemon
     discord-game-presence --scan     mostra o que seria detectado agora, e por que
@@ -13,6 +15,9 @@ Discord direto e publica a presenca enquanto o jogo estiver aberto.
     discord-game-presence --update         instala a versao nova (sha256 conferido)
     discord-game-presence --suggest        (uso da bandeja) apps abertos que a base
                                            do Discord reconhece, em JSON
+    discord-game-presence --catalog        baixa a base de jogos do Discord, se ela
+                                           passou de uma semana, e monta o indice
+                                           que a deteccao automatica consulta
 """
 import glob
 import json
@@ -32,7 +37,7 @@ import time
 import urllib.parse
 import zlib
 
-VERSION = "1.5.11"
+VERSION = "1.6.0"
 
 PRISM = pathlib.Path.home() / ".local/share/PrismLauncher/instances"
 
@@ -151,7 +156,7 @@ def proc_start(pid):
 
 
 class Proc:
-    __slots__ = ("pid", "argv", "comm", "exe", "prog", "names", "_start")
+    __slots__ = ("pid", "argv", "comm", "exe", "prog", "names", "memo", "_start")
 
     def __init__(self, pid, argv, comm="", exe="", previous=None):
         self.pid = pid
@@ -161,9 +166,11 @@ class Proc:
                 and previous.exe == exe and previous.argv == argv):
             self.argv = previous.argv
             self.prog, self.names = previous.prog, previous.names
+            self.memo = previous.memo  # o que ja se descobriu deste processo
         else:
             self.argv = argv
             self.prog, self.names = proc_names(argv, comm, exe)
+            self.memo = {}
         self._start = False
 
     @property
@@ -322,6 +329,8 @@ def running(proc):
 def presence_pid(hit, game, key=""):
     """Use o processo identificado para jogos. Midia e deteccoes ambiguas
     continuam pertencendo ao daemon."""
+    if isinstance(hit, Hit):  # a deteccao automatica ja escolheu o processo
+        return hit.pid if game.get("use_game_pid", True) and hit.pid > 0 else os.getpid()
     if game.get("use_game_pid", True) and game.get("type", 0) in (0, 5):
         if isinstance(hit, (list, tuple)):
             if len(hit) > 1:
@@ -342,6 +351,8 @@ def presence_pid(hit, game, key=""):
 
 def hit_start(hit):
     """Quando o app abriu, a partir do que detect() devolveu."""
+    if isinstance(hit, Hit):
+        return hit.start
     items = hit if isinstance(hit, (list, tuple)) else [hit]
     starts = []
     for item in items:
@@ -415,13 +426,13 @@ def has_argument(args, wanted):
     return re.search(r"(?<!\S)" + re.escape(wanted) + r"(?!\S)", args) is not None
 
 
-def match_detectable(paths, args, db, owners=None):
+def match_detectable(paths, args, db, owners=None, stems=True):
     """Melhor app da base para um processo: (app, nome casado) ou None.
 
     paths: caminhos do processo (argv[0] e o executavel real); args: o resto
     da linha de comando. Se nada casar e o processo for nativo, tenta a raiz
     do nome contra os .exe da base ("Unturned.x86_64" com "unturned.exe"),
-    mas so quando essa raiz pertence a um jogo so.
+    mas so quando essa raiz pertence a um jogo so (e stems for True).
     """
     if owners is not None:  # chamada no formato antigo (index, owners)
         db = {"index": db, "owners": owners, "stems": {}}
@@ -450,6 +461,8 @@ def match_detectable(paths, args, db, owners=None):
                     best = (score, app, name)
     if best:
         return best[1], best[2]
+    if not stems:
+        return None
     for path in paths:
         name = basename(path)
         if not name or name.endswith(".exe"):
@@ -3240,6 +3253,15 @@ GAMES = {
         "running": site_running("spotify"), "large_text": "Spotify", "type": 2,
         "status_display": "details",
     },
+    # Jogos que o Discord nao conhece (os seus, os da Steam fora da base, os
+    # que tem atalho de jogo no menu do sistema) saem com o nome deles por
+    # este app seu. O nome do app nao aparece: o Discord mostra o do jogo.
+    # Sem o ID, so a deteccao automatica dos jogos que o Discord conhece.
+    "other-games": {
+        "client_id": "", "needs_id": True, "virtual": True,
+        "details": "Games Discord doesn't know", "state": None,
+        "large_text": "Games Discord doesn't know", "running": lambda: None,
+    },
     "PrismLauncher/instances": {
         "client_id": "1410791091501928458",
         "running": mc_running,
@@ -3509,7 +3531,7 @@ STATUS_DISPLAY = {"name": 0, "state": 1, "details": 2}
 # Campos que o Discord passou a aceitar em 2025 (links nos textos e nas
 # imagens, linha da lista de membros). Se um cliente antigo recusar, a mesma
 # atividade sai de novo sem eles.
-NEW_FIELDS = ("details_url", "state_url", "status_display_type")
+NEW_FIELDS = ("details_url", "state_url", "status_display_type", "name")
 NEW_ASSETS = ("large_url", "small_url")
 
 
@@ -3518,6 +3540,10 @@ def sanitize_activity(activity):
     inteira, nao so o campo."""
     kind = activity.get("type", 0)
     out = {"type": kind if kind in RPC_TYPES else 0}
+    # o nome no lugar do nome do app (o Discord aceita 1 a 128 caracteres)
+    name = clean_text(activity.get("name"))
+    if name:
+        out["name"] = name
     for key in ("details", "state"):
         text = clean_text(activity.get(key))
         if text:
@@ -3641,6 +3667,9 @@ def build_activity(game, state, start):
     for key in ("details_url", "state_url"):
         if fields.get(key):
             activity[key] = fields[key]
+    name = fields.get("name") or game.get("activity_name")
+    if name:
+        activity["name"] = name
     display = fields.get("status_display_type",
                          STATUS_DISPLAY.get(game.get("status_display")))
     if display is not None:
@@ -3854,7 +3883,7 @@ def watch(key, game, client_available=None):
 
 def active_games():
     return [(key, game) for key, game in GAMES.items()
-            if game.get("client_id") and game.get("enabled", True)]
+            if game.get("client_id") and game.get("enabled", True) and not game.get("virtual")]
 
 
 # ------------------------------------------------------------- estado
@@ -3900,6 +3929,8 @@ def status_showing(key, game, activity=None, stale=False, pid=None):
         if activity is not None:
             showing[key] = {"name": game["large_text"], "client_id": client_id, "pid": pid,
                             "details": activity.get("details"), "state": activity.get("state")}
+            if game.get("auto"):
+                showing[key]["auto"] = game.get("source") or True
             return
         showing.pop(key, None)
         target = {"client_id": client_id, "pid": pid}
@@ -4105,6 +4136,935 @@ def suggest_cli():
     apps = detectable_apps(force=bool(request.get("refresh")))
     print(json.dumps(suggest_running(request.get("known_ids") or [],
                                      request.get("known_keys") or [], apps)))
+
+
+# ------------------------------------------------------- deteccao automatica
+# Jogos que ninguem cadastrou aparecem sozinhos, com o nome e o icone que o
+# Discord ja conhece:
+#  * pela Steam: todo jogo que ela abre, nativo ou Proton, roda debaixo de um
+#    "reaper SteamLaunch AppId=N", e a base do Discord liga N ao app do jogo
+#    (third_party_skus). Vale ate para jogo sem executavel cadastrado, como
+#    Casualties: Unknown. E o mesmo caminho que o Vesktop 1.7 usa;
+#  * pelo executavel, com as regras do arRPC (match_detectable), para o que
+#    abre fora da Steam: Heroic, Lutris, Bottles, Wine, jogos nativos;
+#  * jogos que o Discord nao conhece (os seus, os da Steam fora da base, os
+#    que tem atalho de jogo no menu do sistema) saem com o nome deles por um
+#    app seu, a entrada "other-games": o SET_ACTIVITY do Discord usa o "name"
+#    da atividade no lugar do nome do app ("name: u.name ?? app.name" no
+#    web.*.js do discord.com, conferido em dezembro de 2026).
+# A base tem 13 MB. O daemon so consulta um SQLite pequeno, montado por um
+# processo a parte (--catalog), entao a memoria dele quase nao muda.
+
+AUTO_PREFIX = "auto:"
+AUTO_THREAD = "auto:"  # chave da thread que procura os jogos (nenhum app usa)
+OTHER_PREFIX = "other:"
+OTHER_KEY = "other-games"
+CATALOG_VERSION = "1"
+CATALOG_CHECK = 6 * 3600   # de quanto em quanto tempo ver se a base envelheceu
+STEAM_GRACE = 12           # espera o executavel do jogo aparecer na arvore da Steam
+AUTO_POLL = 60             # o texto de um jogo automatico nao muda; so o REASSERT conta
+DESKTOP_RESCAN = 30
+# ferramentas que a Steam tambem abre pelo reaper e nao sao jogo
+STEAM_TOOLS = re.compile(r"(Proton|Steam Linux Runtime|Steamworks|SteamVR|Steam Audio|"
+                         r"Wallpaper Engine)\b", re.I)
+# "Leila - Jogar" no menu e o jogo "Leila"
+ACTION_SUFFIX = re.compile(r"\s*(?:\s-|[\u2013\u2014:])\s*(jogar|play|launch|iniciar|abrir|start)$",
+                           re.I)
+CATALOG_SCHEMA = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+CREATE TABLE app (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT) WITHOUT ROWID;
+CREATE TABLE steam (appid TEXT PRIMARY KEY, app TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE exe (name TEXT NOT NULL, app TEXT NOT NULL, full TEXT NOT NULL,
+                  args TEXT, os TEXT);
+CREATE INDEX exe_name ON exe (name);
+CREATE INDEX exe_app ON exe (app);
+CREATE TABLE owner (base TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE stem (stem TEXT PRIMARY KEY, app TEXT NOT NULL, full TEXT NOT NULL) WITHOUT ROWID;
+"""
+
+# Processos da arvore de um jogo da Steam que nao sao o jogo: o reaper, o
+# runtime (pressure-vessel), o Proton e o Wine, sobreposicoes e relatorios
+# de erro. O que sobra e o jogo.
+STEAM_WRAPPERS = {
+    "reaper", "steam-launch-wrapper", "_v2-entry-point", "pressure-vessel-wrap",
+    "pressure-vessel-adverb", "pressure-vessel-launch", "pressure-vessel-launcher",
+    "pressure-vessel-locale-gen", "pv-adverb", "pv-bwrap", "pv-locale-gen", "srt-bwrap",
+    "bwrap", "steam-runtime-launch-client", "steam-runtime-launcher-service",
+    "steam-runtime-supervisor", "steam-runtime-system-info", "wineserver", "wine",
+    "wine64", "wine-preloader", "wine64-preloader", "mangohud", "mangoapp",
+    "gamemoderun", "gamescope", "gamescope-wl", "gamescopereaper", "env", "sleep",
+    "timeout", "tee", "cat", "true", "nice", "ionice", "taskset", "prime-run",
+    "nvidia-offload", "strace", "gdb", "steamerrorreporter", "steamerrorreporter64",
+    "fossilize_replay", "zenity", "xdg-open", "crashpad_handler", "unitycrashhandler64",
+    "unitycrashhandler32", "unitycrashhandler", "crashreportclient", "bssndrpt",
+    "bssndrpt64", "steam", "steamwebhelper", "steam.exe", "ldconfig", "obs-gamecapture",
+}
+# Onde um jogo nativo costuma morar. Fora daqui a raiz do nome ("Jogo" para
+# "jogo.exe") nao basta: um /opt/foo/split qualquer nao vira "s.p.l.i.t".
+GAME_DIRS = ("/steamapps/common/", "/games/", "/game/", "/heroic/", "/lutris/",
+             "/gog games/", "/itch/", "/bottles/", "/drive_c/", "/pfx/", "/.wine")
+# Atalhos de jogo no menu que sao lojas, launchers, servidores ou ferramentas.
+LAUNCHER_WORDS = ("steam", "launcher", "lutris", "heroic", "bottles", "itch", "minigalaxy",
+                  "gamehub", "playonlinux", "protonup", "pupgui", "protontricks",
+                  "winetricks", "prismlauncher", "polymc", "multimc", "atlauncher",
+                  "gdlauncher", "modrinth", "server", "servidor", "wayvr", "wivrn", "alvr",
+                  "sober", "vinegar", "discord", "vesktop", "obs", "retroarch-assets")
+EXEC_WRAPPERS = {"env", "flatpak", "snap", "steam", "xdg-open", "gtk-launch", "kioclient",
+                 "kioclient5", "kfmclient", "konsole", "xterm", "gnome-terminal", "kitty",
+                 "alacritty", "foot", "wezterm", "sudo", "pkexec", "gamemoderun",
+                 "mangohud", "prime-run", "nvidia-offload", "systemd-run", "sh", "bash",
+                 "dash", "zsh"}
+
+
+def catalog_path():
+    return detectable_cache().with_name("catalog.sqlite")
+
+
+def build_catalog(apps, path=None):
+    """Grava num SQLite novo so o que a deteccao consulta da base. Devolve
+    quantos apps entraram."""
+    import sqlite3
+
+    path = pathlib.Path(path) if path else catalog_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".catalog-{os.getpid()}.tmp")
+    tmp.unlink(missing_ok=True)
+    index = detectable_index(apps)
+    rows, steam = {}, []
+    for app in apps:
+        app_id, name = str(app.get("id") or ""), app.get("name")
+        if not app_id.isdigit() or not name:
+            continue
+        skus = [str(s.get("id")) for s in app.get("third_party_skus") or []
+                if s.get("distributor") == "steam" and str(s.get("id") or "").isdigit()]
+        exes = [x for x in app.get("executables") or []
+                if x.get("name") and not x.get("is_launcher")]
+        if skus or exes:
+            rows[app_id] = (app_id, name, app.get("icon_hash"))
+            steam += [(sku, app_id) for sku in skus]
+    db = sqlite3.connect(tmp)
+    try:
+        db.executescript(CATALOG_SCHEMA)
+        db.executemany("INSERT OR REPLACE INTO app VALUES (?, ?, ?)", rows.values())
+        db.executemany("INSERT OR IGNORE INTO steam VALUES (?, ?)", steam)
+        db.executemany("INSERT INTO exe VALUES (?, ?, ?, ?, ?)", (
+            (key, str(app["id"]), x["name"].lower(), x.get("arguments") or None, x.get("os"))
+            for key, pairs in index["index"].items() for app, x in pairs
+            if str(app["id"]) in rows))
+        db.executemany("INSERT INTO owner VALUES (?, ?)",
+                       ((base, len(ids)) for base, ids in index["owners"].items()))
+        db.executemany("INSERT INTO stem VALUES (?, ?, ?)", (
+            (stem, str(app["id"]), x["name"].lower())
+            for stem, hits in index["stems"].items() if len(hits) == 1
+            for app, x in hits.values() if str(app["id"]) in rows))
+        db.executemany("INSERT INTO meta VALUES (?, ?)", (
+            ("version", CATALOG_VERSION), ("built", str(int(time.time()))),
+            ("apps", str(len(rows)))))
+        db.commit()
+    finally:
+        db.close()
+    os.replace(tmp, path)
+    return len(rows)
+
+
+def catalog_stale():
+    """O indice falta, e de outro formato, ou e mais velho que a base."""
+    path = catalog_path()
+    try:
+        built = path.stat().st_mtime
+    except OSError:
+        return True
+    try:
+        source = detectable_cache().stat().st_mtime
+    except OSError:
+        source = 0
+    if source > built or time.time() - built > DETECTABLE_MAX_AGE:
+        return True
+    try:
+        import sqlite3
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            row = db.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
+        finally:
+            db.close()
+    except Exception:
+        return True
+    return not row or row[0] != CATALOG_VERSION
+
+
+def catalog_cli():
+    """--catalog: baixa a base se ela passou de uma semana e remonta o indice.
+    Roda num processo a parte, com prioridade baixa: a base vira uns 100 MB de
+    objetos Python por alguns segundos e depois some com o processo."""
+    try:
+        os.nice(19)
+    except OSError:
+        pass
+    apps = detectable_apps()
+    if not apps:
+        print("sem a base de jogos do Discord (sem rede e sem cache)")
+        return 1
+    if catalog_stale() or "--force" in sys.argv[1:]:
+        count = build_catalog(apps)
+        print(f"indice com {count} apps em {catalog_path()}")
+    else:
+        print(f"indice em dia: {catalog_path()}")
+    return 0
+
+
+def refresh_catalog():
+    """Roda o --catalog num processo a parte e anota o resultado no journal."""
+    try:
+        done = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--catalog"],
+                              capture_output=True, text=True, timeout=300)
+        text = (done.stdout or done.stderr or "").strip().splitlines()
+        if text:
+            log(f"catalogo do Discord: {text[-1]}")
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f"catalogo do Discord: nao deu para atualizar ({error})")
+
+
+_CATALOG_JOB = {"next": 0.0, "thread": None}
+
+
+def refresh_catalog_soon():
+    """Na largada e a cada CATALOG_CHECK: indice velho, ou base com mais de
+    uma semana, vira um --catalog em segundo plano."""
+    job, now = _CATALOG_JOB, time.monotonic()
+    if now < job["next"] or (job["thread"] is not None and job["thread"].is_alive()):
+        return
+    job["next"] = now + CATALOG_CHECK
+    try:
+        fresh = time.time() - detectable_cache().stat().st_mtime < DETECTABLE_MAX_AGE
+    except OSError:
+        fresh = False
+    if catalog_stale() or not fresh:
+        job["thread"] = threading.Thread(target=refresh_catalog, daemon=True)
+        job["thread"].start()
+
+
+class _Lookup:
+    """Uma consulta com cara de dict.get, para match_detectable."""
+    __slots__ = ("fn",)
+
+    def __init__(self, fn):
+        self.fn = fn
+
+    def get(self, key, default=None):
+        found = self.fn(key)
+        return found if found else default
+
+
+class Catalog:
+    """Consultas ao indice da base: so leitura, reaberto quando o arquivo muda."""
+
+    def __init__(self, path=None):
+        self.path = pathlib.Path(path) if path else None
+        self.lock = threading.Lock()
+        self.db = None
+        self.stamp = None
+        self.checked = -1e9
+        self.missing_logged = False
+        self._exe_names = {}
+
+    def close(self):
+        if self.db is not None:
+            try:
+                self.db.close()
+            except Exception:
+                pass
+        self.db, self.stamp = None, None
+        self._exe_names = {}
+
+    def _db(self):
+        now = time.monotonic()
+        if now - self.checked < SNAPSHOT_TTL:
+            return self.db
+        self.checked = now
+        path = self.path or catalog_path()
+        try:
+            st = path.stat()
+        except OSError:
+            self.close()
+            return None
+        stamp = (st.st_ino, st.st_mtime_ns, st.st_size)
+        if self.db is not None and stamp == self.stamp:
+            return self.db
+        self.close()
+        try:
+            import sqlite3
+            # immutable: o arquivo nunca muda, so e trocado inteiro (os.replace)
+            db = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True,
+                                 check_same_thread=False)
+            row = db.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
+        except Exception as error:
+            if not self.missing_logged:
+                log(f"catalogo do Discord indisponivel ({error})")
+                self.missing_logged = True
+            return None
+        if not row or row[0] != CATALOG_VERSION:
+            db.close()
+            return None
+        self.db, self.stamp = db, stamp
+        return db
+
+    def query(self, sql, args=()):
+        with self.lock:
+            db = self._db()
+            if db is None:
+                return []
+            try:
+                return db.execute(sql, args).fetchall()
+            except Exception:
+                return []
+
+    def ready(self):
+        with self.lock:
+            return self._db() is not None
+
+    def version(self):
+        with self.lock:
+            self._db()
+            return self.stamp
+
+    def size(self):
+        rows = self.query("SELECT value FROM meta WHERE key = 'apps'")
+        return int(rows[0][0]) if rows and str(rows[0][0]).isdigit() else 0
+
+    def app(self, app_id):
+        rows = self.query("SELECT id, name, icon FROM app WHERE id = ?", (str(app_id),))
+        return {"id": rows[0][0], "name": rows[0][1], "icon_hash": rows[0][2]} if rows else None
+
+    def steam_app(self, appid):
+        rows = self.query("SELECT a.id, a.name, a.icon FROM steam s JOIN app a ON a.id = s.app"
+                          " WHERE s.appid = ?", (str(appid),))
+        return {"id": rows[0][0], "name": rows[0][1], "icon_hash": rows[0][2]} if rows else None
+
+    def executables(self, variant):
+        rows = self.query("SELECT e.app, a.name, a.icon, e.full, e.args, e.os FROM exe e"
+                          " JOIN app a ON a.id = e.app WHERE e.name = ?", (variant,))
+        return [({"id": r[0], "name": r[1], "icon_hash": r[2]},
+                 {"name": r[3], "arguments": r[4], "os": r[5]}) for r in rows]
+
+    def owners(self, base):
+        rows = self.query("SELECT n FROM owner WHERE base = ?", (base,))
+        return range(rows[0][0]) if rows else range(0)
+
+    def stem(self, stem):
+        rows = self.query("SELECT s.app, a.name, a.icon, s.full FROM stem s"
+                          " JOIN app a ON a.id = s.app WHERE s.stem = ?", (stem,))
+        return {r[0]: ({"id": r[0], "name": r[1], "icon_hash": r[2]}, {"name": r[3]})
+                for r in rows}
+
+    def index(self):
+        """O formato que match_detectable espera, com consultas no lugar dos dicts."""
+        return {"index": _Lookup(self.executables), "owners": _Lookup(self.owners),
+                "stems": _Lookup(self.stem)}
+
+    def exe_names(self, app_id):
+        """Nomes dos executaveis de um app, sem pasta, sem extensao e sem 64,
+        com os argumentos que eles exigem."""
+        cached = self._exe_names.get(app_id)
+        if cached is None:
+            cached = []
+            for full, args in self.query("SELECT full, args FROM exe WHERE app = ?", (app_id,)):
+                base_name = full.lstrip(">").split("/")[-1]
+                cached += [(stem, args) for stem in native_stems(base_name)]
+            self._exe_names[app_id] = cached
+        return cached
+
+
+CATALOG = Catalog()
+
+
+def app_icon_url(app):
+    icon = app.get("icon_hash") if app else None
+    return (f"https://cdn.discordapp.com/app-icons/{app['id']}/{icon}.png?size=256"
+            if icon else None)
+
+
+def auto_match(proc, stems=True):
+    """O app da base para um processo, guardado no proprio processo enquanto
+    ele e o mesmo (Proc.memo atravessa as fotos de /proc)."""
+    stamp = CATALOG.version()
+    memo = proc.memo.get("auto")
+    if memo is not None and memo[0] == stamp and memo[1] == stems:
+        return memo[2]
+    paths = process_paths(proc) if stamp else []
+    hit = match_detectable(paths, proc.argstr, CATALOG.index(), stems=stems) if paths else None
+    proc.memo["auto"] = (stamp, stems, hit)
+    return hit
+
+
+def proc_is_app(proc, names):
+    """O processo e um dos executaveis do app (nome inteiro, sem pasta)."""
+    own = set()
+    for name in proc.names:
+        own |= native_stems(name)
+    for stem, args in names:
+        if len(stem) >= 2 and stem in own and (not args or has_argument(proc.argstr, args)):
+            return True
+    return False
+
+
+def game_path(proc):
+    for path in (proc.exe, proc.argv[0]):
+        low = path.lower().replace("\\", "/")
+        if any(mark in low for mark in GAME_DIRS):
+            return True
+    return False
+
+
+def proc_rss(pid):
+    try:
+        with open(f"/proc/{pid}/statm") as f:
+            return int(f.read().split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def ppid_map():
+    """pid -> pai de todos os processos (nao so dos que entram na foto)."""
+    out = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as f:
+                stat = f.read()
+            out[int(entry)] = int(stat[stat.rindex(b")") + 2:].split(None, 2)[1])
+        except (OSError, ValueError, IndexError):
+            continue
+    return out
+
+
+def steam_launch_appid(proc):
+    """O N de "SteamLaunch AppId=N", do reaper (ou do steam-launch-wrapper)
+    que a Steam pos em volta de um jogo; None para o resto."""
+    argv = proc.argv
+    if basename(argv[0]) not in ("reaper", "steam-launch-wrapper"):
+        return None
+    try:
+        at = argv.index("SteamLaunch")
+    except ValueError:
+        return None
+    for arg in argv[at + 1:at + 4]:
+        if arg == "--":
+            break
+        if arg.startswith("AppId="):
+            value = arg[6:]
+            return value if value.isdigit() and value != "0" else None
+    return None
+
+
+def steam_sessions(procs):
+    """{appid: {"procs": [...], "start": hora}} de cada jogo que a Steam abriu."""
+    roots = {}
+    for proc in procs:
+        appid = steam_launch_appid(proc)
+        if appid:
+            roots.setdefault(appid, []).append(proc)
+    if not roots:
+        return {}
+    children = {}
+    for pid, parent in ppid_map().items():
+        children.setdefault(parent, []).append(pid)
+    by_pid = {proc.pid: proc for proc in procs}
+    sessions = {}
+    for appid, tops in roots.items():
+        seen, stack = set(), [top.pid for top in tops]
+        while stack:
+            pid = stack.pop()
+            if pid not in seen:
+                seen.add(pid)
+                stack += children.get(pid, [])
+        starts = [top.start for top in tops if top.start]
+        sessions[appid] = {"procs": [by_pid[pid] for pid in seen if pid in by_pid],
+                           "start": min(starts) if starts else None}
+    return sessions
+
+
+def steam_wrapper(proc):
+    """Embrulho do lancamento (veja STEAM_WRAPPERS), nao o jogo."""
+    first = basename(proc.argv[0])
+    if proc.prog in SHELL_NAMES or first in STEAM_WRAPPERS:
+        return True
+    if proc.prog.startswith("python") and any(basename(a) == "proton" for a in proc.argv[1:3]):
+        return True
+    low = proc.argv[0].lower().replace("\\", "/")
+    return any(mark in low for mark in WINE_SYSTEM)
+
+
+_STEAM_PICK = {}  # appid -> (pid, achado pelo executavel)
+
+
+def pick_steam_process(appid, members, app):
+    """O processo do jogo na arvore da Steam: o que e um executavel do app na
+    base; sem isso, o maior que nao e embrulho. Fica o mesmo enquanto vive:
+    trocar o PID reabre a conexao com o Discord."""
+    candidates = {p.pid: p for p in members if not steam_wrapper(p)}
+    names = CATALOG.exe_names(app["id"]) if app else []
+    matched = [p for p in candidates.values() if names and proc_is_app(p, names)]
+    previous = _STEAM_PICK.get(appid)
+    if previous and previous[0] in candidates and (previous[1] or not matched):
+        return candidates[previous[0]], previous[1]
+    if matched:
+        best = min(matched, key=lambda p: (p.start or 0, p.pid))
+        _STEAM_PICK[appid] = (best.pid, True)
+        return best, True
+    if not candidates:
+        return None, False
+    best = max(candidates.values(), key=lambda p: proc_rss(p.pid))
+    _STEAM_PICK[appid] = (best.pid, False)
+    return best, False
+
+
+_STEAM_NAMES = {}
+
+
+def steam_app_name(appid):
+    """Nome do jogo no appmanifest da biblioteca onde ele esta instalado."""
+    if appid not in _STEAM_NAMES:
+        name = None
+        for lib in steam_libraries():
+            try:
+                text = (lib / "steamapps" / f"appmanifest_{appid}.acf").read_text(errors="replace")
+            except OSError:
+                continue
+            found = re.search(r'"name"\s+"([^"]+)"', text)
+            if found:
+                name = found.group(1).strip()
+                break
+        _STEAM_NAMES[appid] = name
+    return _STEAM_NAMES[appid]
+
+
+def steam_icon(appid):
+    """Icone do jogo no CDN da Steam, pelo hash que a propria Steam guarda no
+    cache da biblioteca (as capas de jogos novos tem caminho com hash)."""
+    for lib in steam_libraries():
+        folder = lib / "appcache" / "librarycache" / str(appid)
+        try:
+            for item in folder.iterdir():
+                if item.suffix == ".jpg" and re.fullmatch(r"[0-9a-f]{40}", item.stem):
+                    return ("https://cdn.akamai.steamstatic.com/steamcommunity/public/images/"
+                            f"apps/{appid}/{item.stem}.jpg")
+        except OSError:
+            continue
+    return None
+
+
+class Hit:
+    """O que a deteccao automatica achou: o PID do jogo e quando ele abriu."""
+    __slots__ = ("pid", "start")
+
+    def __init__(self, pid, start):
+        self.pid, self.start = pid, start
+
+    def __repr__(self):
+        return f"Hit({self.pid})"
+
+
+# ---------------------------------------------- atalhos de jogo no menu
+_DESKTOP = {"stamp": -1e9, "dirs": None, "games": {}}
+
+
+def desktop_dirs():
+    home = os.environ.get("XDG_DATA_HOME") or str(pathlib.Path.home() / ".local/share")
+    dirs = [home] + (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    dirs += [str(pathlib.Path.home() / ".local/share/flatpak/exports/share"),
+             "/var/lib/flatpak/exports/share"]
+    return [pathlib.Path(d) / "applications" for d in dict.fromkeys(filter(None, dirs))]
+
+
+def desktop_program(exec_line):
+    """O programa de uma linha Exec=, sem env, VAR=valor e %f; None quando
+    ela so chama outro programa (steam://, flatpak run, um terminal)."""
+    import shlex
+    try:
+        parts = shlex.split(exec_line)
+    except ValueError:
+        return None
+    parts = [p for p in parts if not re.fullmatch(r"%[a-zA-Z]", p)]
+    while parts and (parts[0] == "env" or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", parts[0])):
+        parts.pop(0)
+    if not parts:
+        return None
+    program = parts[0]
+    if basename(program) in EXEC_WRAPPERS or "://" in exec_line:
+        return None
+    if not program.startswith("/"):
+        search = (os.environ.get("PATH") or "/usr/bin:/bin").split(":")
+        search.append(str(pathlib.Path.home() / ".local/bin"))
+        program = shutil.which(program, path=":".join(search))
+        if not program:
+            return None
+    try:
+        return os.path.realpath(program)
+    except OSError:
+        return None
+
+
+def read_desktop(path):
+    """Nome e programa de um atalho da categoria Game, ou None."""
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return None
+    entry, section = {}, None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line
+            continue
+        if section == "[Desktop Entry]" and "=" in line:
+            key, value = line.split("=", 1)
+            entry.setdefault(key.strip(), value.strip())
+    categories = entry.get("Categories", "").split(";")
+    if ("Game" not in categories or entry.get("Type", "Application") != "Application"
+            or entry.get("NoDisplay") == "true" or entry.get("Hidden") == "true"):
+        return None
+    name, exec_line = entry.get("Name"), entry.get("Exec") or ""
+    if not name or not exec_line:
+        return None
+    text = f"{path.name} {name} {exec_line}".lower()
+    if any(word in text for word in LAUNCHER_WORDS):
+        return None
+    program = desktop_program(exec_line)
+    if not program or program.startswith(("/usr/lib/wine", "/opt/wine")):
+        return None
+    name = ACTION_SUFFIX.sub("", name).strip() or name
+    return {"name": name, "program": program, "desktop": path.name}
+
+
+def desktop_games():
+    """programa (caminho real) -> atalho, de todos os atalhos de jogo do menu.
+    Relido quando uma das pastas muda, no maximo a cada DESKTOP_RESCAN."""
+    now = time.monotonic()
+    if now - _DESKTOP["stamp"] < DESKTOP_RESCAN:
+        return _DESKTOP["games"]
+    _DESKTOP["stamp"] = now
+    dirs = []
+    for folder in desktop_dirs():
+        try:
+            dirs.append((str(folder), folder.stat().st_mtime_ns))
+        except OSError:
+            continue
+    if dirs == _DESKTOP["dirs"]:
+        return _DESKTOP["games"]
+    games, seen = {}, set()
+    for folder, _mtime in dirs:
+        try:
+            files = sorted(pathlib.Path(folder).glob("*.desktop"))
+        except OSError:
+            continue
+        for path in files:
+            if path.name in seen:
+                continue  # a primeira pasta da lista manda, como no menu
+            seen.add(path.name)
+            found = read_desktop(path)
+            if found:
+                games.setdefault(found["program"], found)
+    _DESKTOP.update(dirs=dirs, games=games)
+    return games
+
+
+def desktop_hit(proc, games):
+    """O atalho de jogo que abriu este processo: o executavel dele, ou o
+    script que um interpretador esta rodando."""
+    exe = proc.exe.removesuffix(" (deleted)")
+    if exe in games:
+        return games[exe]
+    if proc.prog in INTERPRETERS:
+        script = interpreter_target(proc.prog, proc.argv)
+        if script and script.startswith("/"):
+            try:
+                return games.get(os.path.realpath(script))
+            except OSError:
+                return None
+    return None
+
+
+def other_key(name):
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return OTHER_PREFIX + (slug or "jogo")
+
+
+# ------------------------------------------------------- o que esta aberto
+_AUTO = {"stamp": -1e9, "found": {}, "unknown": {}}
+_AUTO_LOCK = threading.Lock()
+
+
+def auto_scan_now(procs=None):
+    """(conhecidos, desconhecidos): {app_id: item} dos jogos que a base do
+    Discord reconhece e {chave: item} dos que ela nao conhece."""
+    procs = processes() if procs is None else procs
+    found, unknown, in_steam = {}, {}, set()
+    now = time.time()
+    if CATALOG.ready():
+        sessions = steam_sessions(procs)
+    else:
+        sessions = {}
+    for appid, session_info in sessions.items():
+        members = session_info["procs"]
+        in_steam.update(p.pid for p in members)
+        start = session_info["start"] or now
+        app = CATALOG.steam_app(appid)
+        game_proc, by_exe = None, False
+        if app is None:
+            # atalho de fora da Steam, ou jogo fora da base: o executavel decide
+            for proc in sorted(members, key=lambda p: (p.start or 0, p.pid)):
+                if not steam_wrapper(proc):
+                    hit = auto_match(proc, stems=True)
+                    if hit:
+                        app, game_proc, by_exe = hit[0], proc, True
+                        break
+        if app is not None:
+            if game_proc is None:
+                game_proc, by_exe = pick_steam_process(appid, members, app)
+            if game_proc is None:
+                continue  # so embrulhos por enquanto: o jogo esta abrindo
+            if not by_exe and CATALOG.exe_names(app["id"]) and now - start < STEAM_GRACE:
+                continue  # da um instante para o executavel de verdade aparecer
+            item = found.get(app["id"])
+            if item is None or start < item["hit"].start:
+                found[app["id"]] = {"id": app["id"], "name": app["name"], "source": "steam",
+                                    "steam": appid, "image": app_icon_url(app),
+                                    "hit": Hit(game_proc.pid, start)}
+            continue
+        name = steam_app_name(appid)
+        if not name or STEAM_TOOLS.match(name):
+            continue  # Proton, runtimes e afins tambem passam pelo reaper
+        game_proc, _ = pick_steam_process(appid, members, None)
+        if game_proc is not None:
+            key = other_key(name)
+            unknown.setdefault(key, {"key": key, "name": name, "source": "steam",
+                                     "steam": appid, "image": steam_icon(appid),
+                                     "hit": Hit(game_proc.pid, start)})
+    games = desktop_games()
+    ready = CATALOG.ready()
+    for proc in procs:
+        if proc.pid in in_steam:
+            continue
+        hit = auto_match(proc, stems=game_path(proc)) if ready else None
+        if hit:
+            app = hit[0]
+            start = proc.start or now
+            item = found.get(app["id"])
+            # a Steam sabe melhor; entre processos soltos, o mais antigo
+            if item is None or (item["source"] == "exe" and start < item["hit"].start):
+                found[app["id"]] = {"id": app["id"], "name": app["name"], "source": "exe",
+                                    "image": app_icon_url(app), "hit": Hit(proc.pid, start)}
+            continue
+        shortcut = desktop_hit(proc, games) if games else None
+        if shortcut:
+            key = other_key(shortcut["name"])
+            start = proc.start or now
+            item = unknown.get(key)
+            if item is None or (item["source"] == "desktop" and start < item["hit"].start):
+                unknown[key] = {"key": key, "name": shortcut["name"], "source": "desktop",
+                                "desktop": shortcut["desktop"], "image": None,
+                                "hit": Hit(proc.pid, start)}
+    return found, unknown
+
+
+def auto_scan():
+    """auto_scan_now com cache de SNAPSHOT_TTL, entre todas as threads."""
+    with _AUTO_LOCK:
+        now = time.monotonic()
+        if now - _AUTO["stamp"] >= SNAPSHOT_TTL:
+            found, unknown = auto_scan_now()
+            _AUTO.update(stamp=now, found=found, unknown=unknown)
+        return _AUTO["found"], _AUTO["unknown"]
+
+
+# --------------------------------------------------------- preferencias
+_AUTO_CFG = {"stamp": None, "settings": {"enabled": True, "hidden": {}}}
+
+
+def auto_settings():
+    """{"enabled", "hidden"} do bloco "auto" do config, relido quando o
+    arquivo muda: esconder um jogo na bandeja vale em segundos, sem restart."""
+    try:
+        st = CONFIG.stat()
+        stamp = (st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None
+    if stamp != _AUTO_CFG["stamp"]:
+        try:
+            data = json.loads(CONFIG.read_text())
+        except (OSError, ValueError):
+            data = {}
+        auto = data.get("auto") if isinstance(data, dict) else None
+        auto = auto if isinstance(auto, dict) else {}
+        hidden = auto.get("hidden")
+        if isinstance(hidden, list):
+            hidden = {str(k): str(k) for k in hidden}
+        hidden = {str(k): str(v) for k, v in hidden.items()} if isinstance(hidden, dict) else {}
+        _AUTO_CFG.update(stamp=stamp, settings={"enabled": auto.get("enabled", True) is not False,
+                                                "hidden": hidden})
+    return _AUTO_CFG["settings"]
+
+
+def explicit_ids():
+    """Apps que ja tem entrada propria (ligada ou desligada): a entrada manda,
+    com o texto e as opcoes dela, e desligar uma tambem cala a automatica."""
+    ids = set()
+    for key, game in GAMES.items():
+        if key == OTHER_KEY:
+            continue
+        for field in ("client_id", "catalog_client_id"):
+            if game.get(field):
+                ids.add(str(game[field]))
+    return ids
+
+
+_EXPLICIT = {"pids": set(), "names": set()}
+
+
+def explicit_open():
+    """PIDs e nomes do que as entradas proprias ja estao mostrando, para um
+    jogo do menu com entrada sua nao sair duas vezes."""
+    pids, names = set(), set()
+    for key, game in active_games():
+        if callable(game.get("running")):
+            continue  # sites, midia e detectores especiais nao sao atalhos de jogo
+        try:
+            hit = detect(key, game)
+        except Exception:
+            continue
+        items = hit if isinstance(hit, (list, tuple)) else [hit]
+        found = [p.pid for p in items if isinstance(p, Proc)]
+        if found:
+            pids.update(found)
+            names.add(str(game.get("large_text") or "").lower())
+    _EXPLICIT.update(pids=pids, names=names)
+
+
+def other_games_id():
+    """O app proprio que da nome aos jogos que o Discord nao conhece."""
+    game = GAMES.get(OTHER_KEY) or {}
+    if game.get("enabled", True) is False:
+        return None
+    client = str(game.get("client_id") or "")
+    return client if client.isdigit() else None
+
+
+def auto_wanted():
+    """chave -> (client_id, item) do que deve estar publicado agora."""
+    settings = auto_settings()
+    found, unknown = auto_scan()
+    wanted = {}
+    if settings["enabled"]:
+        skip = explicit_ids()
+        for app_id, item in found.items():
+            if app_id not in skip and app_id not in settings["hidden"]:
+                wanted[AUTO_PREFIX + app_id] = (app_id, item)
+    other = other_games_id()
+    if other:
+        for key, item in unknown.items():
+            if (key not in settings["hidden"] and item["hit"].pid not in _EXPLICIT["pids"]
+                    and item["name"].lower() not in _EXPLICIT["names"]):
+                wanted[key] = (other, item)
+    return wanted
+
+
+def auto_running(key):
+    entry = auto_wanted().get(key)
+    return entry[1]["hit"] if entry else None
+
+
+def auto_entry(key, client_id, item):
+    """A entrada de catalogo de um jogo achado sozinho."""
+    game = {"client_id": client_id, "details": None, "state": None,
+            "large_text": item["name"], "large_image": item.get("image"),
+            "running": lambda: auto_running(key), "poll": AUTO_POLL, "auto": True,
+            "source": item["source"]}
+    if key.startswith(OTHER_PREFIX):
+        game["activity_name"] = item["name"]  # o Discord mostra este, nao o do app
+    return game
+
+
+_AUTO_THREADS = {}
+
+
+def auto_session(key, game):
+    try:
+        session(key, game)
+    except (OSError, ConnectionError, ValueError) as error:
+        log(f"{game['large_text']}: sessao caiu ({error})")
+    except Exception as error:
+        log(f"{game['large_text']}: erro inesperado ({error!r})")
+
+
+def auto_tick():
+    """Abre uma sessao para cada jogo achado que ainda nao tem uma."""
+    if other_games_id():
+        explicit_open()
+    wanted = auto_wanted()
+    for key, (client_id, item) in wanted.items():
+        thread = _AUTO_THREADS.get(key)
+        if thread is not None and thread.is_alive():
+            continue
+        game = auto_entry(key, client_id, item)
+        thread = threading.Thread(target=auto_session, args=(key, game), daemon=True)
+        _AUTO_THREADS[key] = thread
+        thread.start()
+    for key in [k for k, t in _AUTO_THREADS.items() if not t.is_alive()]:
+        _AUTO_THREADS.pop(key, None)
+    _found, unknown = auto_scan()
+    names = sorted({item["name"] for item in unknown.values()})
+    if names != _STATUS.get("unknown"):
+        update_status(lambda s: s.update(unknown=names))
+    settings = auto_settings()
+    if settings["enabled"] != _STATUS.get("auto"):
+        update_status(lambda s: s.update(auto=settings["enabled"]))
+
+
+def auto_manager(client_available):
+    """Procura jogos a cada DETECT_POLL enquanto ha um Discord para receber.
+    Sai junto com ele, como os outros detectores; main reabre quando volta."""
+    while not STOPPING.is_set() and client_available.is_set():
+        try:
+            refresh_catalog_soon()
+            auto_tick()
+        except Exception as error:  # nunca derruba o resto do daemon
+            log(f"deteccao automatica falhou ({error!r})")
+        if STOPPING.wait(DETECT_POLL):
+            return
+
+
+def auto_report():
+    """Linhas do --scan sobre a deteccao automatica."""
+    lines = ["", "deteccao automatica:"]
+    settings = auto_settings()
+    if not CATALOG.ready():
+        lines.append("  catalogo do Discord ainda nao montado (o daemon monta na largada)")
+    else:
+        lines.append(f"  catalogo do Discord: {CATALOG.size()} apps ({catalog_path()})")
+    lines.append("  jogos que o Discord conhece: "
+                 + ("ligado" if settings["enabled"] else "DESLIGADO"))
+    other = other_games_id()
+    lines.append("  jogos que o Discord nao conhece: "
+                 + (f"app {other}" if other else "sem Application ID (entrada other-games)"))
+    found, unknown = auto_scan_now()
+    skip = explicit_ids()
+    for app_id, item in sorted(found.items(), key=lambda kv: kv[1]["name"].lower()):
+        why = ("tem entrada propria" if app_id in skip else
+               "escondido" if app_id in settings["hidden"] else
+               "desligado" if not settings["enabled"] else "publica")
+        via = f"Steam {item['steam']}" if item.get("steam") else "executavel"
+        lines.append(f"  ABERTO  {item['name']} [{app_id}] via {via}, "
+                     f"pid {item['hit'].pid}: {why}")
+    for key, item in sorted(unknown.items()):
+        why = ("escondido" if key in settings["hidden"] else
+               "publica com o nome" if other else "precisa do app other-games")
+        via = f"Steam {item['steam']}" if item.get("steam") else item.get("desktop", "atalho")
+        lines.append(f"  ABERTO  {item['name']} (fora da base, {via}), "
+                     f"pid {item['hit'].pid}: {why}")
+    if not found and not unknown:
+        lines.append("  nenhum jogo aberto agora")
+    return lines
 
 
 # ------------------------------------------------------------- atualizacao
@@ -4471,6 +5431,7 @@ def scan_report():
                 lines.append(f"         PID enviado ao Discord: {published.get('pid', status['pid'])}")
             else:
                 lines.append("         sem publicacao ativa")
+    lines += auto_report()
     found = media_now()
     if found:
         lines += ["", "players MPRIS:"]
@@ -4499,6 +5460,8 @@ def main():
     if "--suggest" in sys.argv[1:]:
         suggest_cli()
         return
+    if "--catalog" in sys.argv[1:]:
+        sys.exit(catalog_cli())
 
     load_config()
     active = active_games()
@@ -4517,7 +5480,7 @@ def main():
         STOPPING.set()  # cada sessao apaga a sua presenca e fecha a conexao
         WAKE.set()
         deadline = time.monotonic() + 6
-        for thread in threads.values():
+        for thread in list(threads.values()) + list(_AUTO_THREADS.values()):
             if thread.ident is not None:
                 thread.join(timeout=max(0.1, deadline - time.monotonic()))
         with _STATUS_LOCK:  # rede de seguranca, so para o que nao fechou
@@ -4544,10 +5507,17 @@ def main():
         # vez que o jogo abrir, sem precisar abrir duas vezes
         threading.Thread(target=cs2_install_cfg, daemon=True).start()
     log(f"{VERSION}: vigiando {len(active)} app(s): "
-        + ", ".join(sorted(game["large_text"] for _, game in active)))
+        + ", ".join(sorted(game["large_text"] for _, game in active))
+        + "; deteccao automatica " + ("ligada" if auto_settings()["enabled"] else "desligada")
+        + (" com jogos fora da base" if other_games_id() else ""))
     while not STOPPING.is_set():
         if ipc_path():
             client_available.set()
+            # a deteccao automatica so roda com um Discord para receber
+            if AUTO_THREAD not in threads or not threads[AUTO_THREAD].is_alive():
+                threads[AUTO_THREAD] = threading.Thread(target=auto_manager,
+                                                        args=(client_available,), daemon=True)
+                threads[AUTO_THREAD].start()
             for key, game in active:
                 if key not in threads or not threads[key].is_alive():
                     thread = threading.Thread(target=watch, args=(key, game, client_available),

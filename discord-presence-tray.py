@@ -531,6 +531,27 @@ def clean_log(lines, names):
 APP_WINDOW_INTRO = ("Discord shows the name of the application that owns the ID. Create one "
                     "named like the app (“Twitch”, “My Game”) in the Developer "
                     "Portal, then copy its Application ID from General Information.")
+# One application of the user's own names every game Discord does not know:
+# the daemon sends the game's name with the activity and Discord shows that
+# name instead of the application's.
+OTHER_KEY = "other-games"
+OTHER_GAMES_INTRO = ("One application of yours covers every game Discord does not know: your "
+                     "own games, Steam games missing from Discord's list, games with a menu "
+                     "shortcut. Friends see each game's own name (“Playing Endless Dead”), "
+                     "not the application's, so any name works, like “Game”. Create it in "
+                     "the Developer Portal, then copy its Application ID from General "
+                     "Information.")
+
+
+def window_intro(proc):
+    return OTHER_GAMES_INTRO if proc == OTHER_KEY else APP_WINDOW_INTRO
+
+
+def lookup_text(proc, text):
+    """The other-games application never shows its own name."""
+    if proc == OTHER_KEY and text.startswith("Friends will see"):
+        return "Found it. Friends will see each game's own name, not this one."
+    return text
 
 
 def running_programs(daemon):
@@ -682,7 +703,7 @@ def make_qt_app_window(spec, daemon):
             font.setWeight(QFont.Weight.DemiBold)
             heading.setFont(font)
             head.addWidget(heading)
-            intro = dim(APP_WINDOW_INTRO)
+            intro = dim(window_intro(self.proc))
             intro.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
             head.addWidget(intro)
             top.addLayout(head, 1)
@@ -760,7 +781,7 @@ def make_qt_app_window(spec, daemon):
 
         def show_lookup(self, serial, text, icon):
             if serial == self.serial:
-                self.id_info.setText(text)
+                self.id_info.setText(lookup_text(self.proc, text))
                 self.found_icon = icon
 
         def on_save(self):
@@ -832,7 +853,7 @@ class AppWindow(Gtk.Window if Gtk else object):
                 widget.get_style_context().add_class("dim-label")
             return widget
 
-        grid.attach(label(APP_WINDOW_INTRO, wrap=True, dim=True), 0, row, 3, 1)
+        grid.attach(label(window_intro(proc), wrap=True, dim=True), 0, row, 3, 1)
         row += 1
 
         if not id_only:
@@ -918,7 +939,7 @@ class AppWindow(Gtk.Window if Gtk else object):
 
     def show_lookup(self, serial, text, icon):
         if serial == self.lookup_serial:
-            self.id_info.set_text(text)
+            self.id_info.set_text(lookup_text(self.proc, text))
             self.found_icon = icon
         return False
 
@@ -952,6 +973,7 @@ class Tray:
         self.config = read_config()
         self.detected = set()
         self.published = False  # detected came from the daemon, not a scan
+        self.auto_state = None  # what the "Games found automatically" menu shows
         self.scanning = False
         self.menu_paused = False
         self.suggestions = []
@@ -1163,25 +1185,44 @@ class Tray:
             return bool(override["enabled"])
         return bool(game.get("enabled", True)) and bool(game.get("client_id"))
 
+    def auto_config(self):
+        auto = self.config.get("auto")
+        return auto if isinstance(auto, dict) else {}
+
+    def auto_enabled(self):
+        return self.auto_config().get("enabled", True) is not False
+
+    def hidden_games(self):
+        hidden = self.auto_config().get("hidden")
+        if isinstance(hidden, list):
+            return {str(k): str(k) for k in hidden}
+        return {str(k): str(v) for k, v in hidden.items()} if isinstance(hidden, dict) else {}
+
     def build_apps_menu(self):
         menu = Gtk.Menu()
         self.app_items = {}
 
-        for proc, label, game, custom in self.catalog():
-            if self.needs_id(game):
-                item = Gtk.MenuItem(label=f"{label}  (needs an Application ID)")
-                item.connect("activate", lambda _i, p=proc, g=game, l=label:
-                             self.open_app_window(p, g, id_only=True, label=l))
-                item.set_tooltip_text("Create a Discord application for it, then paste "
-                                      "its ID here")
-                menu.append(item)
-                continue
-            item = Gtk.CheckMenuItem(label=label)
-            item.set_active(self.app_enabled(proc, game))
-            item.connect("toggled", self.on_app_toggled, proc)
-            item.set_tooltip_text(f"process match: {proc}")
-            menu.append(item)
-            self.app_items[proc] = (item, label)
+        self.auto_toggle = Gtk.CheckMenuItem(label="Every game Discord knows (automatic)")
+        self.auto_toggle.set_active(self.auto_enabled())
+        self.auto_toggle.set_tooltip_text(
+            "Steam games by their Steam ID, other games by their program, with the name "
+            "and icon Discord already has for them")
+        self.auto_toggle.connect("toggled", self.on_auto_toggled)
+        menu.append(self.auto_toggle)
+
+        self.auto_item = Gtk.MenuItem(label="Games found automatically")
+        self.auto_item.set_submenu(self.build_auto_menu(self.auto_state or ({}, [], {})))
+        menu.append(self.auto_item)
+
+        entries = self.catalog()
+        for proc, label, game, custom in entries:
+            if proc == OTHER_KEY:
+                self.append_app_item(menu, proc, label, game)
+        menu.append(Gtk.SeparatorMenuItem())
+
+        for proc, label, game, custom in entries:
+            if proc != OTHER_KEY:
+                self.append_app_item(menu, proc, label, game)
 
         menu.append(Gtk.SeparatorMenuItem())
 
@@ -1210,6 +1251,101 @@ class Tray:
         menu.show_all()
         return menu
 
+    def append_app_item(self, menu, proc, label, game):
+        if self.needs_id(game):
+            item = Gtk.MenuItem(label=f"{label}  (needs an Application ID)")
+            item.connect("activate", lambda _i, p=proc, g=game, l=label:
+                         self.open_app_window(p, g, id_only=True, label=l))
+            item.set_tooltip_text("Create a Discord application for it, then paste "
+                                  "its ID here")
+            menu.append(item)
+            return
+        item = Gtk.CheckMenuItem(label=label)
+        item.set_active(self.app_enabled(proc, game))
+        item.connect("toggled", self.on_app_toggled, proc)
+        item.set_tooltip_text("games Discord does not know, under their own name"
+                              if proc == OTHER_KEY else f"process match: {proc}")
+        menu.append(item)
+        self.app_items[proc] = (item, label)
+
+    def build_auto_menu(self, state):
+        """Games the daemon found by itself: untick one to keep it off your
+        profile, tick it again under Hidden to bring it back."""
+        showing, unknown, hidden = state
+        menu = Gtk.Menu()
+        if showing:
+            title = Gtk.MenuItem(label="Showing now (untick to hide)")
+            title.set_sensitive(False)
+            menu.append(title)
+            for key, name in sorted(showing.items(), key=lambda kv: kv[1].lower()):
+                item = Gtk.CheckMenuItem(label=name)
+                item.set_active(True)
+                item.connect("toggled", self.on_auto_game_toggled, key, name)
+                menu.append(item)
+        if unknown:
+            if showing:
+                menu.append(Gtk.SeparatorMenuItem())
+            title = Gtk.MenuItem(label="Open, but Discord does not know them")
+            title.set_sensitive(False)
+            menu.append(title)
+            for name in unknown:
+                item = Gtk.MenuItem(label=f"{name}  (set up “Games Discord doesn't know”)")
+                item.connect("activate", lambda *_: self.open_other_games())
+                menu.append(item)
+        if hidden:
+            if showing or unknown:
+                menu.append(Gtk.SeparatorMenuItem())
+            title = Gtk.MenuItem(label="Hidden (tick to show again)")
+            title.set_sensitive(False)
+            menu.append(title)
+            for key, name in sorted(hidden.items(), key=lambda kv: kv[1].lower()):
+                item = Gtk.CheckMenuItem(label=name)
+                item.set_active(False)
+                item.connect("toggled", self.on_auto_game_toggled, key, name)
+                menu.append(item)
+        if not (showing or unknown or hidden):
+            empty = Gtk.MenuItem(label="No game found right now"
+                                 if self.auto_enabled() else "Automatic detection is off")
+            empty.set_sensitive(False)
+            menu.append(empty)
+        menu.show_all()
+        return menu
+
+    def open_other_games(self):
+        game = self.builtin_games().get(OTHER_KEY) or {}
+        self.open_app_window(OTHER_KEY, game, id_only=True,
+                             label=game.get("large_text") or "Games Discord doesn't know")
+
+    def on_auto_toggled(self, item):
+        if self.updating:
+            return
+        self.config = read_config()
+        auto = self.config.get("auto") if isinstance(self.config.get("auto"), dict) else {}
+        auto["enabled"] = item.get_active()
+        self.config["auto"] = auto
+        write_config(self.config)  # the daemon reads it again within seconds
+        notify("Every game Discord knows will show up by itself." if item.get_active()
+               else "Only the apps in the list will show up now.")
+        self.auto_state = None
+        self.refresh()
+
+    def on_auto_game_toggled(self, item, key, name):
+        if self.updating:
+            return
+        self.config = read_config()
+        auto = self.config.get("auto") if isinstance(self.config.get("auto"), dict) else {}
+        hidden = self.hidden_games()
+        if item.get_active():
+            hidden.pop(key, None)
+            notify(f"{name} can show up again.")
+        else:
+            hidden[key] = name
+            notify(f"{name} will not show up on Discord anymore.")
+        auto["hidden"] = hidden
+        self.config["auto"] = auto
+        write_config(self.config)
+        self.auto_state = None
+        self.refresh()
     def build_add_menu(self):
         """Running apps that Discord's own catalog recognizes."""
         menu = Gtk.Menu()
@@ -1323,7 +1459,7 @@ class Tray:
         menu.append(hint)
         menu.append(Gtk.SeparatorMenuItem())
         for proc, label, game, _custom in self.catalog():
-            if not self.app_enabled(proc, game):
+            if not self.app_enabled(proc, game) or game.get("virtual"):
                 continue
             item = Gtk.MenuItem(label=label)
             item.set_submenu(self.build_app_detail_menu(proc, game))
@@ -2033,8 +2169,11 @@ class Tray:
         self.show_discord()
         self.apply_icon(active)
         reported = daemon_status(self.daemon) if active else None
+        self.update_auto_menu(reported)
         if reported is not None:
-            self.show_detected(set(reported["showing"]), active, paused, True)
+            names = {key: str(entry.get("name") or key)
+                     for key, entry in reported["showing"].items() if isinstance(entry, dict)}
+            self.show_detected(set(reported["showing"]), active, paused, True, names)
         elif not self.scanning:
             self.scanning = True
             threading.Thread(target=self.scan, args=(active, paused), daemon=True).start()
@@ -2128,13 +2267,31 @@ class Tray:
         finally:
             GLib.idle_add(self.show_detected, found, active, paused, False)
 
-    def show_detected(self, found, active, paused, published):
+    def update_auto_menu(self, reported):
+        """Redraw "Games found automatically" when what it lists changed."""
+        showing, unknown = {}, []
+        if reported is not None:
+            for key, entry in reported["showing"].items():
+                if isinstance(entry, dict) and entry.get("auto"):
+                    showing[key.removeprefix("auto:")] = str(entry.get("name") or key)
+            unknown = [str(n) for n in reported.get("unknown") or [] if n]
+        state = (showing, unknown, self.hidden_games())
+        if state != self.auto_state and getattr(self, "auto_item", None) is not None:
+            self.auto_state = state
+            self.auto_item.set_submenu(self.build_auto_menu(state))
+        self.updating = True
+        if getattr(self, "auto_toggle", None) is not None:
+            self.auto_toggle.set_active(self.auto_enabled())
+        self.updating = False
+
+    def show_detected(self, found, active, paused, published, names=None):
         self.scanning = self.scanning and published
         self.detected, self.published = found, published
         mark = "  •  showing" if published else "  •  open"
         for proc, (item, label) in self.app_items.items():
             item.set_label(f"{label}{mark if proc in found else ''}")
         labels = {proc: label for proc, (_item, label) in self.app_items.items()}
+        labels = {**(names or {}), **labels}
         names = sorted(labels.get(proc, proc) for proc in found)
         listed = ", ".join(names) if names else "nothing"
         if active and paused is not None:

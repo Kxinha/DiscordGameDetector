@@ -49,6 +49,11 @@ jobs:
           bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
                 --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
                 /usr/bin/python3 tests/e2e_fake_discord.py
+      - name: Automatic detection against a fake Discord (isolated)
+        run: |
+          bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
+                --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
+                /usr/bin/python3 tests/e2e_auto.py
       - name: Installer as curl | bash (isolated)
         run: |
           bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \

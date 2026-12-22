@@ -171,8 +171,9 @@ def main():
     time.sleep(3)  # o jogo ja estava aberto quando o daemon sobe
 
     status = run / "discord-game-presence" / "status.json"
+    # cache vazio: sem o catalogo do Discord, a deteccao automatica nao acha nada
     env = dict(os.environ, XDG_RUNTIME_DIR=str(run), XDG_CONFIG_HOME=str(config),
-               PYTHONUNBUFFERED="1")
+               XDG_CACHE_HOME=str(tmp / "cache"), PYTHONUNBUFFERED="1")
     env.pop("DBUS_SESSION_BUS_ADDRESS", None)
     daemon_started = time.time()
     daemon = subprocess.Popen([sys.executable, "-I", str(DAEMON)], env=env,

@@ -14,6 +14,13 @@
       "large_image": "https://cdn.discordapp.com/app-icons/ID/HASH.png"
     },
 
-    "rs2client": { "client_id": "" }
+    "rs2client": { "client_id": "" },
+
+    "other-games": { "client_id": "ID_DE_UM_APP_SEU_PARA_JOGOS_FORA_DA_BASE" }
+  },
+
+  "auto": {
+    "enabled": true,
+    "hidden": { "1205090671527071784": "HELLDIVERS 2", "other:meu-jogo": "Meu Jogo" }
   }
 }

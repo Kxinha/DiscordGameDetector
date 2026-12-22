@@ -1,11 +1,13 @@
 # Discord Arrpc Detector KDE
 
 **Rich Presence do Discord para os jogos e apps que o Discord ignora no Linux:**
-jogo nativo, jogo sob Proton, Counter-Strike 2 com mapa e placar, servidor do
-Minecraft, série no Stremio, YouTube, YouTube Music, Twitch, Netflix,
-Crunchyroll e Spotify no navegador, e qualquer programa que você apontar. Em
-vez de esperar suporte, o daemon procura os processos e **fala o protocolo IPC
-do Discord direto**.
+todo jogo que a base do Discord conhece aparece sozinho (os da Steam pelo ID
+da Steam, nativos ou Proton, o resto pelo programa), jogos que o Discord não
+conhece aparecem com o nome deles, e ainda Counter-Strike 2 com mapa e placar,
+servidor do Minecraft, série no Stremio, YouTube, YouTube Music, Twitch,
+Netflix, Crunchyroll e Spotify no navegador, e qualquer programa que você
+apontar. Em vez de esperar suporte, o daemon procura os processos e **fala o
+protocolo IPC do Discord direto**.
 
 [English](README.md) · [Releases](https://github.com/Kxinha/DiscordGameDetector/releases) · [Relatar um problema](https://github.com/Kxinha/DiscordGameDetector/issues/new/choose) · [Espelho no GitLab](https://gitlab.com/kxinha/discord-arrpc-detector-kde)
 
@@ -34,9 +36,11 @@ Linux essa base falha de várias formas ao mesmo tempo:
 | GTA SA sob Proton (`gta-sa.exe`) | executável `win32` | o processo tem caminho Wine, não bate |
 | TBH: Task Bar Hero | **nenhum** executável cadastrado | nunca detecta |
 | Stremio, YouTube, Twitch, Netflix... | não existem na base | nunca detecta |
+| Seus próprios jogos, joguinhos indie | não existem na base | nunca detecta |
 
-Este projeto resolve pelo outro lado: eu digo qual processo é qual app, e o
-daemon publica a presença.
+De umas 25 mil entradas, só 8 trazem um executável de Linux. Este projeto
+resolve pelo outro lado: ele sabe qual processo é qual app e publica a
+presença.
 
 ## O que ele mostra
 
@@ -56,6 +60,8 @@ daemon publica a presença.
 | **Netflix**, **Crunchyroll** | MPRIS + a aba do navegador | o que está passando (quando a página diz), pausado, progresso |
 | **Spotify Web** | MPRIS + a aba do navegador | **faixa e artista**, capa, progresso |
 | **Claude Code** | nome do executável | "Programming" e o tempo de sessão, nada além disso |
+| **Todo outro jogo que o Discord conhece** (umas 20 mil) | os da Steam pelo ID da Steam, nativos ou Proton; o resto pelo programa | "Jogando *jogo*" com o nome e o ícone que o Discord tem para ele, e o tempo de jogo. Veja [Todo jogo, sozinho](#todo-jogo-sozinho) |
+| **Jogos que o Discord não conhece** | jogos da Steam fora da base, jogos com atalho no menu na categoria Jogos | "Jogando *jogo*" com o nome do próprio jogo, por um único app seu |
 | **Qualquer outro** | janela **Add your own app** da bandeja | seu texto, seu Application ID |
 
 Twitch, Netflix, Crunchyroll e Spotify não estão na base do Discord: cada um
@@ -66,6 +72,43 @@ Até lá ficam desligados.
 Adicionar um app novo é escolher no menu da bandeja, ou editar um JSON —
 nenhuma linha de código. Veja [O ícone de bandeja](#o-ícone-de-bandeja) e
 [Adicionar seus próprios apps](#adicionar-seus-próprios-apps).
+
+---
+
+## Todo jogo, sozinho
+
+Novidade da 1.6.0. Não precisa mais cadastrar jogo por jogo:
+
+* **Jogos da Steam.** A Steam abre todo jogo, nativo ou Proton, debaixo de um
+  processo `reaper SteamLaunch AppId=N`, e a base do Discord liga o ID da Steam
+  ao app dele. Isso cobre até jogo sem executável nenhum na base (Casualties:
+  Unknown, TBH) e jogo cuja versão Linux tem outro nome. O Vesktop 1.7 detecta
+  os jogos da Steam do mesmo jeito, então os dois viram uma presença só.
+* **Todo o resto da base do Discord.** Heroic, Lutris, Bottles, Wine puro e
+  jogos nativos são reconhecidos pelo programa, com as mesmas regras do arRPC,
+  e o nome do programa sozinho só vale dentro de uma pasta de jogos.
+* **Jogos que o Discord não conhece.** Seus próprios jogos, jogos da Steam que
+  faltam na base e qualquer coisa com atalho no menu na categoria **Jogos**
+  aparecem com o nome deles ("Jogando Endless Dead") por **um** app seu: crie
+  uma vez (qualquer nome, tipo "Jogo") e cole o ID na bandeja em **Apps
+  Discord can see → Games Discord doesn't know**. O Discord mostra o nome que
+  o daemon manda no lugar do nome do app
+  ([conferido no código do cliente do Discord](docs/AUTO-DETECTION.md)).
+
+A presença sai com o PID do próprio jogo, como um jogo com suporte ao Discord
+mandaria, e some uns dois segundos depois de o jogo fechar. Desmarque um jogo
+em **Apps Discord can see → Games found automatically** para ele não aparecer
+no seu perfil, ou desligue **Every game Discord knows (automatic)**. Apps que
+têm entrada própria (CS2, Minecraft, Roblox...) continuam com a presença
+detalhada deles, e desligar um desses também cala a automática.
+
+A base do Discord (13 MB) é baixada uma vez por semana de
+`discord.com/api/v9/applications/detectable`, a mesma lista pública que o
+Vesktop e o arRPC usam, e vira um índice de 5 MB em
+`~/.cache/discord-game-presence/catalog.sqlite` montado por um processo à
+parte, então o daemon continua leve. `discord-game-presence --scan` lista o
+que ele acha agora e por quê. Detalhes em
+[docs/AUTO-DETECTION.md](docs/AUTO-DETECTION.md).
 
 ---
 
@@ -172,6 +215,9 @@ com o próprio catálogo do daemon. A única janela é a de **Add your own app**
 | **Discord: Vesktop ready** | qual cliente está recebendo o Rich Presence. Sem socket aparece **⚠ Discord not found** ou **⚠ Vesktop has Rich Presence off**, e **How to fix this** explica a opção exata (no Vesktop: Settings, Vesktop Settings, Rich Presence) |
 | **Pause presence** | 15 minutes, 1 hour, 4 hours ou Until I resume: apaga tudo do perfil e segura o daemon até a hora. Vale também depois de reiniciar o PC. **▶ Resume presence** volta na hora |
 | **Apps Discord can see** | liga e desliga cada app do catálogo; marca com `• showing` o que está publicado agora (`• open` quando o daemon está parado) |
+| ↳ **Every game Discord knows (automatic)** | ligado por padrão: jogos da Steam e todo o resto da base do Discord aparecem sozinhos |
+| ↳ **Games found automatically** | os jogos achados agora; desmarque um para esconder, marque de novo em **Hidden** para voltar |
+| ↳ **Games Discord doesn't know** | cole o ID de um app seu e os jogos que faltam na base aparecem com o nome deles |
 | ↳ **Add your own app…** | a janela do print: escolha um programa aberto, escreva o texto e cole um Application ID. Ela confere o ID com o Discord e mostra "Friends will see: Playing *nome*" antes de salvar |
 | ↳ **Edit an app** | muda um app que você adicionou, ou o Application ID de um site |
 | ↳ **Add a running app** | varre os processos abertos, cruza com a base de jogos detectáveis do Discord e adiciona o que reconhecer, em um clique, com o Application ID e o ícone certos. Usa as mesmas regras do arRPC (pedaços do caminho, entradas de launcher ignoradas, argumentos exigidos como palavras inteiras, então `-game hl2` não casa com `-game hl2mp`), com duas proteções a mais: um nome que vários jogos usam (`game.exe`, `client.exe`) só vale se um pedaço maior do caminho desempatar, e jogos nativos (`Unturned.x86_64`) casam com o `.exe` da base quando o nome é de um jogo só. Wrappers do Proton e processos do Wine (`C:\windows\…`) nunca viram sugestão. A varredura roda num processo à parte, que devolve a memória quando sai |
@@ -387,6 +433,7 @@ player MPRIS com o serviço reconhecido.
 | Campo | Para que serve |
 |---|---|
 | `client_id` | Application ID. Vazio desliga a entrada |
+| `auto` (no primeiro nível) | `{"enabled": false}` desliga a detecção automática; `"hidden": {"<application id>": "nome"}` deixa esses jogos de fora (a bandeja escreve os dois) |
 | `use_game_pid` | Por padrão, envia o PID do jogo quando identifica um único processo. Use `false` e reinicie o detector para testar com o PID do daemon. O `--scan` mostra o PID enviado e o Application ID da presença ativa. |
 | `details` | primeira linha da presença |
 | `state` | segunda linha |
@@ -712,6 +759,9 @@ python3 -m unittest discover -s tests          # regras, YouTube, sites, CS2, ab
 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
       --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
       python3 tests/e2e_fake_discord.py        # o daemon inteiro contra um Discord falso
+bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
+      --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
+      python3 tests/e2e_auto.py                # detecção automática: Steam, Wine, atalho de jogo
 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
       --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
       bash tests/e2e_install.sh                # o instalador, como curl | bash

@@ -1,7 +1,9 @@
 # Discord Arrpc Detector KDE
 
 **Discord Rich Presence for the games and apps Discord ignores on Linux.**
-Native games, games under Proton, Counter-Strike 2 with map and score,
+Every game in Discord's own list shows up by itself (Steam games by their Steam
+ID, native or Proton, the rest by their program), games Discord does not know
+show up under their own name, plus Counter-Strike 2 with map and score,
 Minecraft with the server you are on, YouTube, YouTube Music, Twitch, Netflix,
 Crunchyroll and Spotify playing in your browser, Stremio, and any program you
 point it at.
@@ -29,9 +31,11 @@ detectable games. On Linux that list fails in several ways at once:
 | GTA SA under Proton (`gta-sa.exe`) | a `win32` path | the process has a Wine path, no match |
 | TBH: Task Bar Hero | **no** executable at all | never detected |
 | YouTube, Twitch, Netflix, Stremio... | not in the list | never detected |
+| Your own games, small indie games | not in the list | never detected |
 
-This project goes the other way around: it knows which process is which app
-and publishes the presence itself.
+Out of about 25,000 entries, only 8 list a Linux executable. This project goes
+the other way around: it knows which process is which app and publishes the
+presence itself.
 
 ## What it shows
 
@@ -50,12 +54,52 @@ and publishes the presence itself.
 | **Spotify Web** | MPRIS + the browser tab | **track and artist**, cover, progress |
 | **Stremio** | process + MPRIS | **series and episode** |
 | **Claude Code** | executable name | "Programming" and session time, nothing else |
+| **Every other game Discord knows** (about 20,000) | Steam games by their Steam ID, native or Proton; anything else by its program | "Playing *game*" with the name and icon Discord has for it, and play time. See [Every game, automatically](#every-game-automatically) |
+| **Games Discord does not know** | Steam games missing from Discord's list, games with a menu shortcut in the Game category | "Playing *game*" under the game's own name, through one application of yours |
 | **Anything else** | the tray's **Add your own app** window | your text, your Application ID |
 
 Twitch, Netflix, Crunchyroll and Spotify are not in Discord's list, so each one
 needs a Discord application of your own (two minutes, see
 [Sites that need your Application ID](#sites-that-need-your-application-id)).
 Until then they stay off.
+
+---
+
+## Every game, automatically
+
+New in 1.6.0. You do not need to add games one by one anymore:
+
+* **Steam games.** Steam starts every game, native or Proton, under a
+  `reaper SteamLaunch AppId=N` process, and Discord's list ties Steam IDs to
+  its own applications. That covers games with no executable in the list at
+  all (Casualties: Unknown, TBH) and games whose Linux build has another
+  name. Vesktop 1.7 detects Steam games the same way, so both end up as one
+  presence.
+* **Everything else in Discord's list.** Heroic, Lutris, Bottles, plain Wine
+  and native games are matched by their program, with the same rules as arRPC,
+  and a program name alone only counts inside a game folder.
+* **Games Discord does not know.** Your own games, Steam games missing from
+  the list and anything with a menu shortcut in the **Game** category show up
+  under their own name ("Playing Endless Dead") through **one** application of
+  yours: create it once (any name, like "Game"), then paste its ID in the tray
+  under **Apps Discord can see → Games Discord doesn't know**. Discord shows
+  the name the daemon sends instead of the application's
+  ([checked in Discord's client code](docs/AUTO-DETECTION.md)).
+
+The presence goes out with the game's own process ID, like a game with
+Discord support would send it, and it disappears a couple of seconds after
+the game closes. Untick a game in **Apps Discord can see → Games found
+automatically** to keep it off your profile, or switch **Every game Discord
+knows (automatic)** off. Apps that have their own entry (CS2, Minecraft,
+Roblox...) keep their detailed presence, and turning one of those off also
+keeps the automatic one away.
+
+Discord's list (13 MB) is downloaded once a week from
+`discord.com/api/v9/applications/detectable`, the same public list Vesktop and
+arRPC use, and turned into a 5 MB index in
+`~/.cache/discord-game-presence/catalog.sqlite` by a separate process, so the
+daemon itself stays small. `discord-game-presence --scan` lists what it finds
+right now and why. Details in [docs/AUTO-DETECTION.md](docs/AUTO-DETECTION.md).
 
 ---
 
@@ -142,6 +186,9 @@ The tray tells you when no socket exists and why (see below).
 | **Discord: Vesktop ready** | which client is taking Rich Presence. When there is no socket it reads **⚠ Discord not found** or **⚠ Vesktop has Rich Presence off**, and **How to fix this** explains the exact setting |
 | **Pause presence** | 15 minutes, 1 hour, 4 hours or until you resume; survives a reboot |
 | **Apps Discord can see** | turn each app on or off; `• showing` marks what is published now |
+| ↳ **Every game Discord knows (automatic)** | on by default: Steam games and anything else in Discord's list show up by themselves |
+| ↳ **Games found automatically** | the games found right now; untick one to hide it, tick it under **Hidden** to bring it back |
+| ↳ **Games Discord doesn't know** | paste the ID of one application of yours and games missing from Discord's list show up under their own name |
 | ↳ **Add your own app…** | the window in the screenshot: pick a running program, write the text, paste an Application ID. It checks the ID with Discord and shows "Friends will see: Playing *name*" before you save. It is a Qt window when PySide6 is installed (the installer adds it on KDE Plasma), GTK otherwise |
 | ↳ **Edit an app** | change an app you added, or the Application ID of a site |
 | ↳ **Add a running app** | scans running programs against Discord's list and adds what it recognizes in one click, with the right ID and icon |
@@ -235,6 +282,7 @@ The tray window covers the common case. Everything lives in
 | Field | Meaning |
 |---|---|
 | `client_id` | Application ID; empty turns the entry off |
+| `auto` (top level) | `{"enabled": false}` turns the automatic detection off; `"hidden": {"<application id>": "name"}` keeps those games off (the tray writes both) |
 | `use_game_pid` | Defaults to using the game PID when a single process is identified. Set to `false` and restart the detector to test with the daemon PID. Use `--scan` to see the published PID and application ID. [Testing Recent Activity](docs/RECENT-ACTIVITY.md). |
 | `details`, `state` | first and second line |
 | `large_text`, `large_image` | image tooltip; an Art Asset name or an image URL |
@@ -351,6 +399,9 @@ python3 -m unittest discover -s tests          # rules, YouTube, sites, CS2, tab
 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
       --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
       python3 tests/e2e_fake_discord.py        # the whole daemon against a fake Discord
+bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
+      --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
+      python3 tests/e2e_auto.py                # automatic detection: Steam, Wine, menu shortcut
 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
       --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
       bash tests/e2e_install.sh                # the installer, as curl | bash, against a local release
