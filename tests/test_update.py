@@ -33,18 +33,44 @@ TRAY_SOURCE = (ROOT / "discord-presence-tray.py").read_text()
 
 
 class FakeGitHub:
-    """Serve /api (a release) e /files/<nome>, como o GitHub faria."""
+    """Serve /api (a release) e /files/<nome>, como o GitHub faria.
+
+    Tambem faz o papel das paginas, sem API: /latest redireciona para
+    /releases/tag/<tag> (GitHub) e /gl/latest para /gl/-/releases/<tag>
+    (GitLab); /download/<tag>/<nome> e /raw/<tag>/CHANGELOG.md servem os
+    arquivos. fail = {caminho: status} faz um caminho responder com erro.
+    """
 
     def __init__(self):
-        self.files, self.release = {}, {}
+        self.files, self.release, self.fail, self.hits = {}, {}, {}, []
+        self.changelog = b""
         owner = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                owner.hits.append(self.path)
+                tag = owner.release.get("tag_name", "")
+                if self.path in owner.fail:
+                    self.send_error(owner.fail[self.path])
+                    return
+                if self.path in ("/latest", "/gl/latest"):
+                    where = "/gl/-/releases/" if self.path == "/gl/latest" else "/releases/tag/"
+                    self.send_response(302)
+                    self.send_header("Location", owner.base + where + tag)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if self.path == "/api":
                     body = json.dumps(owner.release).encode()
                 elif self.path.startswith("/files/") and self.path[7:] in owner.files:
                     body = owner.files[self.path[7:]]
+                elif self.path in (f"/releases/tag/{tag}", f"/gl/-/releases/{tag}"):
+                    body = b"<html>release page</html>"
+                elif self.path.startswith(f"/download/{tag}/") and \
+                        self.path.split("/", 3)[3] in owner.files:
+                    body = owner.files[self.path.split("/", 3)[3]]
+                elif self.path == f"/raw/{tag}/CHANGELOG.md" and owner.changelog:
+                    body = owner.changelog
                 else:
                     self.send_error(404)
                     return
@@ -77,6 +103,15 @@ class FakeGitHub:
         self.release = {"tag_name": f"v{version}", "name": f"v{version} teste",
                         "html_url": f"{self.base}/page", "draft": False,
                         "prerelease": prerelease, "body": "**Novo**: teste", "assets": assets}
+        self.changelog = (f"# Changelog\n\n## {version}\n\nNotas da {version}.\n\n"
+                          "* detalhe\n\n## 1.0.0\n\nAntiga.\n").encode()
+        self.fail, self.hits = {}, []
+
+    def mirrors(self, *which):
+        """RELEASE_MIRRORS apontando para este servidor ("gh" e/ou "gl")."""
+        latest = {"gh": "/latest", "gl": "/gl/latest"}
+        return tuple((self.base + latest[name], self.base + "/download/{tag}/{name}",
+                      self.base + "/raw/{tag}/CHANGELOG.md") for name in which)
 
     def close(self):
         self.server.shutdown()
@@ -113,7 +148,7 @@ class Updates(unittest.TestCase):
         for tool in ("systemctl", "pacman"):
             self.stub(tool, 0)
         saved_env = {k: os.environ.get(k) for k in ("HOME", "PATH", "APPIMAGE", "APPDIR")}
-        saved = {k: getattr(dgp, k) for k in ("RELEASES_API", "UPDATE_DIR")}
+        saved = {k: getattr(dgp, k) for k in ("RELEASES_API", "RELEASE_MIRRORS", "UPDATE_DIR")}
 
         def restore():
             for key, value in saved_env.items():
@@ -129,6 +164,7 @@ class Updates(unittest.TestCase):
         os.environ.pop("APPIMAGE", None)
         os.environ.pop("APPDIR", None)
         dgp.RELEASES_API = self.github.base + "/api"
+        dgp.RELEASE_MIRRORS = ()  # so a API falsa; os testes sem API ligam os espelhos
         dgp.UPDATE_DIR = self.tmp / "cache"
 
     def stub(self, tool, code, check_file=False):
@@ -257,6 +293,77 @@ class Updates(unittest.TestCase):
         dgp.install_update(dgp.latest_release(), "appimage")
         self.assertEqual(image.read_bytes(), b"novo")
         self.assertTrue(os.access(image, os.X_OK))
+
+
+    # -------------------------------------------- sem a API (limite de 60/h)
+    def test_mirror_release_needs_no_api(self):
+        self.old_install()
+        files = script_release("9.9.0")
+        self.github.publish("9.9.0", files, digest=False, sums=True)
+        self.github.fail["/api"] = 403  # "rate limit exceeded"
+        dgp.RELEASE_MIRRORS = self.github.mirrors("gh", "gl")
+        release = dgp.latest_release()
+        self.assertEqual(release["version"], "9.9.0")
+        self.assertEqual(release["page"], self.github.base + "/releases/tag/v9.9.0")
+        self.assertEqual(release["notes"], "Notas da 9.9.0.\n\n* detalhe")
+        self.assertEqual(release["assets"]["discord-presence-tray.py"]["sha256"],
+                         hashlib.sha256(files["discord-presence-tray.py"]).hexdigest())
+        self.assertNotIn("/api", self.github.hits)
+        dgp.install_update(release, "script")
+        self.assertEqual(self.installed("discord-presence-tray.py"), files["discord-presence-tray.py"])
+        self.assertNotIn("/api", self.github.hits)
+
+    def test_mirror_order_github_gitlab_api(self):
+        self.github.publish("9.9.1", script_release("9.9.1"), sums=True)
+        dgp.RELEASE_MIRRORS = self.github.mirrors("gh", "gl")
+        self.github.fail["/latest"] = 500  # GitHub fora: vem do GitLab
+        self.assertEqual(dgp.latest_release()["page"], self.github.base + "/gl/-/releases/v9.9.1")
+        self.github.fail["/gl/latest"] = 500  # os dois fora: a API ainda responde
+        release = dgp.latest_release()
+        self.assertEqual((release["version"], release["page"]), ("9.9.1", self.github.base + "/page"))
+        self.github.fail["/api"] = 403  # nada responde: o erro e o do GitHub
+        with self.assertRaisesRegex(OSError, "500"):
+            dgp.latest_release()
+
+    def test_mirror_without_sha256sums_is_skipped(self):
+        self.github.publish("9.9.2", script_release("9.9.2"))  # sem SHA256SUMS (ainda subindo)
+        dgp.RELEASE_MIRRORS = self.github.mirrors("gh")
+        release = dgp.latest_release()  # cai na API, que tem o digest de cada arquivo
+        self.assertEqual(release["page"], self.github.base + "/page")
+        self.assertIn("/api", self.github.hits)
+
+    def test_mirror_notes_only_for_a_newer_version(self):
+        self.github.publish(dgp.VERSION, {"a.txt": b"x"}, sums=True)
+        dgp.RELEASE_MIRRORS = self.github.mirrors("gh")
+        release = dgp.latest_release()
+        self.assertEqual((release["version"], release["notes"]), (dgp.VERSION, ""))
+        self.assertFalse(any(hit.startswith("/raw/") for hit in self.github.hits))
+        self.github.publish("9.9.3", {"a.txt": b"x"}, sums=True)
+        self.github.changelog = b""  # CHANGELOG fora do ar: sem notas, sem erro
+        dgp.RELEASE_MIRRORS = self.github.mirrors("gh")
+        self.assertEqual(dgp.latest_release()["notes"], "")
+
+    def test_mirror_bad_redirect(self):
+        self.github.publish("9.9.4", {"a.txt": b"x"}, sums=True)
+        self.github.release["tag_name"] = "nightly"
+        dgp.RELEASE_MIRRORS = self.github.mirrors("gh")
+        self.github.fail["/api"] = 404
+        with self.assertRaisesRegex(ValueError, "did not lead to a release"):
+            dgp.latest_release()
+
+    def test_changelog_notes(self):
+        text = "# Changelog\n\n## 2.0.0 (beta)\n\nNovo.\n\n## 1.9.0\n\nVelho.\n"
+        self.assertEqual(dgp.changelog_notes(text, "2.0.0"), "Novo.")
+        self.assertEqual(dgp.changelog_notes(text, "1.9.0"), "Velho.")
+        self.assertEqual(dgp.changelog_notes(text, "1.0.0"), "")
+        self.assertEqual(dgp.parse_sums("%s  a.deb\n%s *b.rpm\nlixo\n%s  ../x.py\n"
+                                        % ("A" * 64, "b" * 64, "c" * 64)),
+                         {"a.deb": "a" * 64, "b.rpm": "b" * 64})
+
+    def test_real_mirrors_point_at_both_forges(self):
+        gh, gl = (latest for latest, _download, _changelog in dgp.RELEASE_MIRRORS_DEFAULT)
+        self.assertEqual(gh, f"https://github.com/{dgp.REPO}/releases/latest")
+        self.assertEqual(gl, f"https://gitlab.com/{dgp.GITLAB_PROJECT}/-/releases/permalink/latest")
 
 
 class ReleaseSummary(unittest.TestCase):

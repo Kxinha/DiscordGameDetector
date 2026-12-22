@@ -204,10 +204,15 @@ The icon is gray while the daemon is stopped.
 ### Updates
 
 The tray checks the latest release 45 s after it starts and then every 6 h.
+It follows the release page and reads the release's `SHA256SUMS` instead of
+asking the GitHub API, whose limit of 60 requests per hour per address is
+shared by every program on the computer; GitLab answers when GitHub does not,
+and the API is the last resort (since 1.6.1).
 A new version brings a notification with **Update now** and **What's new**.
 Script and AppImage installs update in place without a password; packages are
 installed with `pkexec`; a git clone is only notified. Nothing is installed
-unless its **sha256** matches the one GitHub publishes for that release file.
+unless its **sha256** matches the release's `SHA256SUMS` (or the digest GitHub
+publishes for that file).
 From a terminal: `discord-game-presence --check-update` / `--update`.
 
 ---

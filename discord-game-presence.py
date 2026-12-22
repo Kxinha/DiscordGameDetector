@@ -37,7 +37,7 @@ import time
 import urllib.parse
 import zlib
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 
 PRISM = pathlib.Path.home() / ".local/share/PrismLauncher/instances"
 
@@ -5073,10 +5073,30 @@ def auto_report():
 # e as units (install.sh), o pacote da distro (pkexec, porque e root) ou o
 # AppImage. Nada e trocado sem conferir o sha256 que o GitHub publica para cada
 # arquivo da release (campo "digest"), ou o SHA256SUMS anexado a ela.
+#
+# A API do GitHub so responde 60 vezes por hora para cada IP sem login, e esse
+# limite e de todos os programas da maquina juntos (HTTP 403 "rate limit
+# exceeded"). Por isso a versao nova sai primeiro do redirecionamento da
+# pagina /releases/latest, que nao conta nesse limite, e a lista de arquivos
+# com os sha256 sai do SHA256SUMS da propria release. O GitLab faz o mesmo
+# papel se o GitHub falhar, e a API fica por ultimo.
 REPO = "Kxinha/DiscordGameDetector"
+GITLAB_PROJECT = "kxinha/discord-arrpc-detector-kde"
 RELEASES_API = (os.environ.get("DGP_RELEASES_API")
                 or f"https://api.github.com/repos/{REPO}/releases/latest")
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
+RELEASE_MIRRORS_DEFAULT = (
+    # (pagina que redireciona para a ultima tag, arquivo da release, CHANGELOG na tag)
+    (RELEASES_PAGE,
+     f"https://github.com/{REPO}/releases/download/{{tag}}/{{name}}",
+     f"https://raw.githubusercontent.com/{REPO}/{{tag}}/CHANGELOG.md"),
+    (f"https://gitlab.com/{GITLAB_PROJECT}/-/releases/permalink/latest",
+     f"https://gitlab.com/{GITLAB_PROJECT}/-/releases/{{tag}}/downloads/{{name}}",
+     f"https://gitlab.com/{GITLAB_PROJECT}/-/raw/{{tag}}/CHANGELOG.md"),
+)
+# com DGP_RELEASES_API (um GitHub falso nos testes) so a API e consultada
+RELEASE_MIRRORS = () if os.environ.get("DGP_RELEASES_API") else RELEASE_MIRRORS_DEFAULT
+RELEASE_NAME = "Discord Arrpc Detector KDE {version}"
 UPDATE_DIR = pathlib.Path(os.environ.get("XDG_CACHE_HOME")
                           or pathlib.Path.home() / ".cache") / "discord-game-presence" / "update"
 UPDATE_LIMIT = 64 << 20  # nenhum arquivo da release chega perto disso
@@ -5123,7 +5143,91 @@ def _fetch(url, timeout, accept=None):
 
 
 def latest_release(timeout=20):
-    """A ultima release publicada (rascunho e pre-release nao contam), ou None."""
+    """A ultima release publicada (rascunho e pre-release nao contam), ou None.
+
+    Tenta o GitHub e o GitLab sem a API (RELEASE_MIRRORS) e so depois a API.
+    Se nada responder, levanta o erro do primeiro lugar consultado.
+    """
+    sources = [(mirror_release, mirror) for mirror in RELEASE_MIRRORS]
+    sources.append((api_release, ()))
+    errors = []
+    for source, args in sources:
+        try:
+            return source(*args, timeout=timeout)
+        except (OSError, ValueError) as error:  # HTTPError e URLError sao OSError
+            errors.append(closed_error(error))
+    raise errors[0]
+
+
+def closed_error(error):
+    """O mesmo erro, com a resposta que um HTTPError segura (e o socket) fechada."""
+    close = getattr(error, "close", None)
+    if close:
+        close()
+    return error
+
+
+def parse_sums(text):
+    """{arquivo: sha256} de um SHA256SUMS (formato do sha256sum)."""
+    sums = {}
+    for line in text.splitlines():
+        m = re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?([^/\s]+)", line.strip())
+        if m:  # so nome de arquivo, nunca caminho
+            sums[m.group(2)] = m.group(1).lower()
+    return sums
+
+
+def changelog_notes(text, version):
+    """A secao '## <versao>' do CHANGELOG.md, como o workflow de release faz."""
+    notes, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if inside:
+                break
+            inside = line.split()[1:2] == [version]
+        elif inside:
+            notes.append(line)
+    return "\n".join(notes).strip()
+
+
+def mirror_release(latest, download, changelog, timeout=20):
+    """A ultima release pelo redirecionamento da pagina, fora do limite da API.
+
+    A tag sai do endereco final (.../releases/tag/v1.6.1 no GitHub,
+    .../-/releases/v1.6.1 no GitLab) e os arquivos com os sha256 saem do
+    SHA256SUMS da release. Release sem SHA256SUMS (ainda subindo) e erro,
+    para tentar o proximo lugar.
+    """
+    with _fetch(latest, timeout) as response:  # so o endereco final, sem ler a pagina
+        final = response.geturl()
+    m = re.search(r"/releases/(?:tag/)?(v?\d+\.\d+(?:\.\d+)?)/?$",
+                  urllib.parse.urlsplit(final).path)
+    if not m:
+        raise ValueError(f"{latest} did not lead to a release")
+    tag = m.group(1)
+    sums_url = download.format(tag=tag, name="SHA256SUMS")
+    with _fetch(sums_url, timeout) as response:
+        sums = parse_sums(response.read(1 << 20).decode("utf-8", "replace"))
+    if not sums:
+        raise ValueError(f"release {tag} has no SHA256SUMS yet")
+    assets = {name: {"url": download.format(tag=tag, name=name), "sha256": digest}
+              for name, digest in sums.items()}
+    assets["SHA256SUMS"] = {"url": sums_url, "sha256": None}
+    version = tag.lstrip("v")
+    release = {"version": version, "tag": tag, "name": RELEASE_NAME.format(version=version),
+               "page": final, "notes": "", "assets": assets}
+    if is_newer(release, VERSION):  # as notas so aparecem quando ha versao nova
+        try:
+            with _fetch(changelog.format(tag=tag), timeout) as response:
+                text = response.read(1 << 20).decode("utf-8", "replace")
+            release["notes"] = changelog_notes(text, version)
+        except (OSError, ValueError) as error:
+            closed_error(error)  # sem notas a bandeja mostra o nome da release
+    return release
+
+
+def api_release(timeout=20):
+    """A ultima release pela API do GitHub (tem o digest de cada arquivo)."""
     with _fetch(RELEASES_API, timeout, "application/vnd.github+json") as response:
         data = json.loads(response.read(4 << 20))
     if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
@@ -5197,13 +5301,7 @@ def release_sums(release, timeout=20):
     if not info:
         return {}
     with _fetch(info["url"], timeout) as response:
-        text = response.read(1 << 20).decode("utf-8", "replace")
-    sums = {}
-    for line in text.splitlines():
-        m = re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?(\S+)", line.strip())
-        if m:
-            sums[m.group(2)] = m.group(1).lower()
-    return sums
+        return parse_sums(response.read(1 << 20).decode("utf-8", "replace"))
 
 
 def download_checked(url, dest, expected, limit=UPDATE_LIMIT, timeout=60):

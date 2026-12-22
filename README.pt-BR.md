@@ -247,7 +247,10 @@ gráfica. Para instalar sem a bandeja: `SKIP_TRAY=1 ./install.sh`.
 ### Atualizações
 
 A bandeja olha a última release do GitHub 45 s depois de abrir e depois a cada
-6 h. Quando sai uma versão nova, chega uma **notificação** com os botões
+6 h. Desde a 1.6.1 ela segue a página da release e lê o `SHA256SUMS` dela em
+vez de perguntar à API do GitHub, que só responde 60 vezes por hora para cada
+endereço, somando todos os programas do PC. Se o GitHub não responder, o GitLab
+responde, e a API fica por último. Quando sai uma versão nova, chega uma **notificação** com os botões
 **Update now** e **What's new**, uma vez por versão, e o item **⬆ Update to X**
 fica no menu até você atualizar. Depois da troca, a bandeja nova avisa
 "updated to X".
@@ -262,8 +265,8 @@ O que é baixado depende de como você instalou, e o menu **Updates** mostra qua
 | AppImage | troca o arquivo `.AppImage` pelo novo |
 | clone do git ou cópia à mão | só avisa e abre a página da release; nunca sobrescreve |
 
-Nada é instalado sem conferir o **sha256** que o GitHub publica para cada
-arquivo da release (ou o `SHA256SUMS` anexado). Um arquivo que não bate, um
+Nada é instalado sem conferir o **sha256** do `SHA256SUMS` da release (ou o
+que o GitHub publica para cada arquivo). Um arquivo que não bate, um
 daemon que não é da versão anunciada ou um script que não compila cancelam a
 troca sem mexer no que está instalado. **Install updates automatically** só
 vale para script e AppImage, que não pedem senha.

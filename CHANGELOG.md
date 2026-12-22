@@ -4,6 +4,14 @@ Release notes for each version. GitHub Actions publishes the section of a
 version as the notes of its release (see docs/RELEASING.md). Older versions
 are described on the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases).
 
+## 1.6.1
+
+The update check no longer depends on the GitHub API.
+
+* GitHub's API answers only 60 requests per hour for each address without a login, and every program on the computer shares that limit, so **Check for updates now** and **Update now** could fail with "HTTP Error 403: rate limit exceeded". The latest version now comes from the release page redirect, and the file list with every sha256 comes from the release's `SHA256SUMS`. GitLab is the second source and the API only the last one. The release notes come from CHANGELOG.md of that version.
+* Versions before 1.6.1 still ask the API, so if the tray shows that 403 while updating to 1.6.1, try again after an hour or run the installer once.
+* A busca por atualização não depende mais da API do GitHub, que só responde 60 vezes por hora para cada endereço, somando todos os programas do PC. A versão nova sai da página da release, com o GitLab de reserva.
+
 ## 1.6.0
 
 Every game shows up by itself, including the ones Discord does not know.
