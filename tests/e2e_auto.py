@@ -21,7 +21,6 @@ import importlib.util
 import json
 import os
 import pathlib
-import shutil
 import signal
 import subprocess
 import sys
@@ -73,10 +72,13 @@ def main():
     time.sleep(0.05)
     dgp.build_catalog(APPS, cache / "discord-game-presence" / "catalog.sqlite")
 
-    # um jogo seu: binario proprio e atalho na categoria Game do menu
+    # um jogo seu: atalho na categoria Game do menu apontando para o programa
+    # dele, aqui um script (copiar o sleep nao serve: no Ubuntu ele e o
+    # coreutils multi-chamada, que recusa outro nome)
     game_bin = data / "bin" / "MeuJogo"
     game_bin.parent.mkdir()
-    shutil.copy2(shutil.which("sleep"), game_bin)
+    game_bin.write_text("#!/bin/sh\nsleep \"$1\"\n")
+    game_bin.chmod(0o755)
     (data / "applications" / "meujogo.desktop").write_text(
         f"[Desktop Entry]\nType=Application\nName=Meu Jogo\nExec={game_bin}\n"
         "Categories=Game;ArcadeGame;\n")
