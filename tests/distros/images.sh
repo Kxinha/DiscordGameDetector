@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Distros of the matrix: name|base image|packages for the test box (systemd as
 # PID 1, sudo, a user session bus, Xvfb for the tray). The app's own
 # (dbus-broker fails under rootless podman, Arch gets the classic dbus-daemon

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Controle do que cada app mostra, pausa, arquivo de estado e sugestoes.
 
 So biblioteca padrao (e GTK, nos testes da bandeja, que pulam sem ele). Nada

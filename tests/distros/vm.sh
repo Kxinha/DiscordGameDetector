@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # The same checks in a real VM (KVM): full kernel, real boot, real logind
 # login with lingering, nothing of a container in the way. Uses the official
 # Ubuntu 24.04 cloud image (sha256 checked against Ubuntu's SHA256SUMS), a

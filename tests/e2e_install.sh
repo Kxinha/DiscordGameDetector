@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Ponta a ponta do instalador, do jeito que as pessoas rodam:
 #   cat install.sh | bash   (o mesmo que curl ... | bash)
 #

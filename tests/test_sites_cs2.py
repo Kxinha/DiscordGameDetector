@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Sites novos no navegador (Twitch, Netflix, Crunchyroll, Spotify) e o CS2.
 
 Nada aqui toca a rede, o Discord ou o navegador de verdade: os players MPRIS,

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Janela de adicionar app em Qt (PySide6): fora da tela, sem rede e sem a sessao.
 
 Carrega a bandeja como o processo filho --app-window (sem GTK), com o Qt

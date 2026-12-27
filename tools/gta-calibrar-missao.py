@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Descobre qual variavel do script marca "estou em missao" no GTA SA.
 
 O endereco de $ONMISSION e citado por ai, mas citar nao e verificar: este

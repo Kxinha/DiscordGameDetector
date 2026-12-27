@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Bandeja: os controles da deteccao automatica (ligar, esconder um jogo,
 jogos que o Discord nao conhece). Monta o menu sem criar o icone; pula sem
 GTK ou sem tela (rode com xvfb-run para ver estes testes)."""

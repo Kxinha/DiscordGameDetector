@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Testes do daemon: python3 -m unittest discover -s tests
 
 So biblioteca padrao. Nada aqui fala com o Discord de verdade, com o D-Bus

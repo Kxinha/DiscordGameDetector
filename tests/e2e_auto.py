@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Ponta a ponta da deteccao automatica com um Discord falso.
 
 Sobe o daemon de verdade com um catalogo de jogos falso e confere: um jogo da

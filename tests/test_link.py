@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """A conexao com o Discord morre sem o daemon escrever nada, e a presenca volta.
 
 O daemon so escrevia quando a atividade mudava, entao uma conexao fechada

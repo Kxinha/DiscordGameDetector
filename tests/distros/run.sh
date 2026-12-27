@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Distro matrix: every supported distro in a container with systemd as PID 1,
 # a normal user with a real `systemctl --user` manager and session bus, and a
 # headless X server. Nothing of this PC is touched (rootless podman).

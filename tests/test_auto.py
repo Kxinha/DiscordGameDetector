@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Deteccao automatica: catalogo em SQLite, jogos da Steam pelo AppId, jogos
 fora da Steam pelo executavel e jogos que o Discord nao conhece pelo atalho
 de jogo do menu. Processos, pais e atalhos sao montados na hora."""

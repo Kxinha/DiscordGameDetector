@@ -805,4 +805,6 @@ passo, com o GitLab, está em [`docs/RELEASING.md`](docs/RELEASING.md).
 
 ## Licença
 
-[MIT](LICENSE).
+[GPL-3.0-or-later](LICENSE). Copyright (C) 2026 Kxinha.
+
+Você pode usar, mudar e compartilhar este projeto. Se compartilhar, com ou sem mudanças, o código tem que continuar aberto na mesma licença, e o crédito a Kxinha com o link deste repositório tem que ficar. Esse crédito é um termo adicional da seção 7(b) da GPL, escrito no fim do [LICENSE](LICENSE).

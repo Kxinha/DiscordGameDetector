@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Ponta a ponta com um Discord falso.
 
 Roda o daemon de verdade contra um socket IPC de mentira e confere o que ele
