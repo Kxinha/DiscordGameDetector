@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${VERSION:-$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$ROOT/discord-game-presence.py")}"
 RELEASE="${RELEASE:-1}"
 PKGNAME="discord-game-presence"
-MAINTAINER="kxinha <gabriel17166@gmail.com>"
+MAINTAINER="kxinha <110578985+Kxinha@users.noreply.github.com>"
 URL="https://github.com/Kxinha/DiscordGameDetector"
 SUMMARY="Rich Presence for games and apps Discord ignores on Linux"
 
