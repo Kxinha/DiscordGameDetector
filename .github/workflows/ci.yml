@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Shell scripts
         run: |
-          bash -n install.sh packaging/build.sh tests/e2e_install.sh
+          bash -n install.sh packaging/build.sh tests/e2e_install.sh tests/e2e_appimage.sh
           sh -n packaging/appimage/AppRun
           shellcheck -S error install.sh packaging/build.sh
 
@@ -90,6 +90,8 @@ jobs:
             test -s "$f" || { echo "missing $f"; exit 1; }
           done
           ls DiscordPresence-*.AppImage
+      - name: The AppImage's install, with systemctl judging the services it leaves
+        run: bash tests/e2e_appimage.sh
       - uses: actions/upload-artifact@v7
         with:
           name: dist

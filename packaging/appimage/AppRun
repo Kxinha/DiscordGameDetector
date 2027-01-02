@@ -13,17 +13,17 @@ case "${1:-tray}" in
     daemon)  shift; exec "$HERE/usr/bin/discord-game-presence" "$@" ;;
     tray)    shift 2>/dev/null || true; exec "$HERE/usr/bin/discord-presence-tray" "$@" ;;
     install)
-        # copia para ~/.local e liga os servicos, para nao depender do AppImage
+        # copia para ~/.local, com os dois servicos, para nao depender do AppImage
         set -e
         install -Dm755 "$HERE/usr/bin/discord-game-presence" "$HOME/.local/bin/discord-game-presence.py"
         install -Dm755 "$HERE/usr/bin/discord-presence-tray" "$HOME/.local/bin/discord-presence-tray.py"
-        mkdir -p "$HOME/.config/systemd/user"
-        sed 's|/usr/bin/discord-game-presence|%h/.local/bin/discord-game-presence.py|' \
-            "$HERE/usr/lib/systemd/user/discord-game-presence.service" 2>/dev/null \
-            > "$HOME/.config/systemd/user/discord-game-presence.service" || true
+        for unit in discord-game-presence.service discord-game-presence-tray.service; do
+            install -Dm644 "$HERE/usr/lib/systemd/user/$unit" "$HOME/.config/systemd/user/$unit"
+        done
         systemctl --user daemon-reload
         echo "Installed to ~/.local/bin. Enable with:"
         echo "    systemctl --user enable --now discord-game-presence.service"
+        echo "    systemctl --user enable --now discord-game-presence-tray.service"
         ;;
     *) exec "$HERE/usr/bin/discord-presence-tray" "$@" ;;
 esac

@@ -4,6 +4,15 @@ Release notes for each version. GitHub Actions publishes the section of a
 version as the notes of its release (see docs/RELEASING.md). Older versions
 are described on the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases).
 
+## 1.6.2
+
+Installing from the AppImage now sets up working services.
+
+* `./DiscordPresence-*.AppImage install` left an empty `discord-game-presence.service`, which systemd treats as masked and refuses to enable. The service files were never inside the AppImage and the installer hid the error. The daemon and the tray services now come with it, and if a file is missing the install stops and says which one. Reported by micheal-hill in [#1](https://github.com/Kxinha/DiscordGameDetector/issues/1).
+* If you already installed from an older AppImage, run `install` again with this one and it replaces the empty file. The script and the packages never had this problem.
+* First version under GPL-3.0-or-later. Versions up to 1.6.1 stay under the MIT License.
+* O `install` do AppImage deixava um serviço vazio, que o systemd não liga. Agora ele instala os dois serviços, do daemon e da bandeja, e quem já tinha instalado só precisa rodar de novo com este AppImage. O script e os pacotes nunca tiveram esse problema. Primeira versão com a licença GPL-3.0-or-later.
+
 ## 1.6.1
 
 The update check no longer depends on the GitHub API.

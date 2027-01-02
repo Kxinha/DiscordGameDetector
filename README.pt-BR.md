@@ -138,7 +138,8 @@ O `.AppImage` carrega o código do projeto mas usa o **Python e o GTK do
 sistema** — empacotar GTK inteiro passaria de 100 MB e ainda quebraria a
 integração com o tema de ícones do desktop, que é justamente o que a bandeja
 usa. Ele aceita `./DiscordPresence-*.AppImage daemon` para rodar só o daemon e
-`install` para copiar tudo para `~/.local/bin`.
+`install` para copiar tudo para `~/.local/bin` com os dois serviços, que os
+comandos acima ligam.
 
 ### Script (instala também o Vesktop)
 
@@ -749,6 +750,7 @@ tests/e2e_fake_discord.py                  ponta a ponta com um Discord falso, i
 tests/test_sites_cs2.py                    Twitch, Netflix, Crunchyroll, Spotify e o CS2
 tests/test_tray_report.py                  estado do Discord e o relatório sem dados pessoais
 tests/e2e_install.sh                       o instalador via curl | bash contra uma release local
+tests/e2e_appimage.sh                      o install do AppImage, numa pasta pessoal temporária
 .github/workflows/ci.yml                   testes a cada push; pacotes e release a cada tag
 systemd/*.service                          units para instalação por usuário
 packaging/build.sh                         gera .rpm, .deb, .pkg.tar.zst e .AppImage
@@ -787,6 +789,7 @@ presentes, backup ao reinstalar e recusa de uma release adulterada.
 ```bash
 packaging/build.sh              # tudo o que a máquina permitir
 packaging/build.sh rpm deb      # só alguns formatos
+bash tests/e2e_appimage.sh      # confere o install do AppImage que saiu em dist/
 ```
 
 Sai em `dist/`. Não precisa de root, e a máquina que constrói não precisa ser

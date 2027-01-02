@@ -202,6 +202,10 @@ build_appimage() {
         "$app/$PKGNAME.desktop"
     sed -i "s/^Icon=.*/Icon=$PKGNAME/" "$app/$PKGNAME.desktop"
     install -Dm755 "$ROOT/packaging/appimage/AppRun" "$app/AppRun"
+    # as units da instalacao por script: o "install" do AppRun poe os programas
+    # em ~/.local/bin, e as de packaging/files chamam os de /usr/bin
+    install -Dm644 "$ROOT/systemd/$PKGNAME.service"      "$app/usr/lib/systemd/user/$PKGNAME.service"
+    install -Dm644 "$ROOT/systemd/$PKGNAME-tray.service" "$app/usr/lib/systemd/user/$PKGNAME-tray.service"
 
     mkdir -p "$DIST"
     ARCH=x86_64 "$tool" --no-appstream "$app" \

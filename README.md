@@ -160,7 +160,8 @@ systemctl --user enable --now discord-game-presence-tray.service
 
 The AppImage uses the system's Python and GTK (bundling GTK would pass 100 MB
 and break the icon theme). `./DiscordPresence-*.AppImage daemon` runs only the
-daemon, `install` copies everything to `~/.local/bin`.
+daemon. `./DiscordPresence-*.AppImage install` copies everything to
+`~/.local/bin` and adds both services, which the two commands above turn on.
 
 ### Which Discord client
 
@@ -411,6 +412,7 @@ bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net \
       --tmpfs /run/user/$(id -u) --tmpfs /tmp --die-with-parent \
       bash tests/e2e_install.sh                # the installer, as curl | bash, against a local release
 packaging/build.sh                             # .rpm, .deb, .pkg.tar.zst, .AppImage + script files + SHA256SUMS in dist/
+bash tests/e2e_appimage.sh                     # the AppImage's install, from dist/, in a temporary home
 ```
 
 GitHub Actions runs the tests on every push and pull request. Pushing a tag

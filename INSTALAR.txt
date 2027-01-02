@@ -63,7 +63,7 @@ Qualquer outra distro (AppImage):
     chmod +x DiscordPresence-*.AppImage
     ./DiscordPresence-*.AppImage            # abre a bandeja
     ./DiscordPresence-*.AppImage daemon     # so o daemon
-    ./DiscordPresence-*.AppImage install    # copia para ~/.local/bin
+    ./DiscordPresence-*.AppImage install    # copia para ~/.local/bin, com os servicos
 
 Depois, uma vez, SEM root:
     systemctl --user enable --now discord-game-presence.service
