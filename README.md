@@ -149,7 +149,7 @@ From the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases)
 | **Fedora**, RHEL, Nobara | `.rpm` | `sudo dnf install ./discord-game-presence-*.noarch.rpm` |
 | Anything else | `.AppImage` | `chmod +x DiscordPresence-*.AppImage && ./DiscordPresence-*.AppImage install` |
 
-Every release is tested on Arch, Ubuntu 24.04 and 26.04, Debian 13, Fedora and openSUSE Tumbleweed, with both the script and the package, the AppImage on Fedora and openSUSE, plus a real Ubuntu VM. See the [test matrix](docs/TESTING.md).
+Every release is tested on Arch, Ubuntu 24.04 and 26.04, Debian 13, Fedora and openSUSE Tumbleweed, with the script, the package and the AppImage, plus a real Ubuntu VM. See the [test matrix](docs/TESTING.md).
 
 After a package or AppImage install, once, without root:
 
@@ -160,9 +160,11 @@ systemctl --user enable --now discord-game-presence-tray.service
 
 The AppImage uses the system's Python and GTK (bundling GTK would pass 100 MB
 and break the icon theme). `install` copies everything to `~/.local/bin` and adds
-both services, which the two commands above turn on. Without it, opening the
-AppImage shows only the tray, and `./DiscordPresence-*.AppImage daemon` runs only
-the daemon.
+both services, which the two commands above turn on. If you just open the
+AppImage you get the tray, and **Start daemon** in its menu does that same install
+and starts the daemon (since 1.6.4). Opening a newer AppImage also updates the
+copy in `~/.local/bin`. `./DiscordPresence-*.AppImage daemon` runs only the daemon
+and installs nothing.
 
 ### Which Discord client
 

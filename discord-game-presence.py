@@ -40,7 +40,7 @@ import time
 import urllib.parse
 import zlib
 
-VERSION = "1.6.3"
+VERSION = "1.6.4"
 
 PRISM = pathlib.Path.home() / ".local/share/PrismLauncher/instances"
 

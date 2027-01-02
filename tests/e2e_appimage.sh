@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Kxinha. This credit must be kept, see the end of LICENSE.
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Ponta a ponta do "install" do AppImage, no mesmo arquivo que vai para a release:
+# Ponta a ponta do AppImage, no mesmo arquivo que vai para a release:
 #
 #   packaging/build.sh appimage && bash tests/e2e_appimage.sh
 #   bash tests/e2e_appimage.sh outro/DiscordPresence-X.Y.Z-x86_64.AppImage
@@ -27,7 +27,8 @@ cat > "$T/stub/systemctl" <<S
 #!/bin/sh
 echo "systemctl \$*" >> "$T/calls.log"
 S
-chmod +x "$T/stub/systemctl"
+printf '#!/bin/sh\necho "python3 $*"\n' > "$T/stub/python3"  # diz quem ia rodar, sem abrir janela
+chmod +x "$T/stub/systemctl" "$T/stub/python3"
 export PATH="$T/stub:$PATH" TMPDIR="$T"
 export APPIMAGE_EXTRACT_AND_RUN=1  # nem todo lugar que testa tem FUSE
 
@@ -70,6 +71,15 @@ new_home quebrado
 mkdir -p "$UNITS"; : > "$UNITS/$DAEMON"
 "$T/app.AppImage" install > "$T/o2" 2>&1; c2=$?
 ok "conserta quem ja tinha instalado" '[ $c2 = 0 ] && enables $DAEMON $TRAY'
+
+echo "--- aberto com dois cliques, e como a bandeja se reabre depois de atualizar"
+# o dash, que e o sh do Debian e do Ubuntu, encerra o script num shift sem
+# argumento: ate a 1.6.3 abrir o AppImage neles nao mostrava nada
+for arg in "" tray; do
+    "$T/app.AppImage" $arg > "$T/o4" 2>&1; c4=$?
+    ok "abre a bandeja ${arg:-sem argumento} (sh = $(readlink -f /bin/sh))" \
+        '[ $c4 = 0 ] && grep -q "^python3 .*/usr/bin/discord-presence-tray$" "$T/o4"'
+done
 
 echo "--- AppImage montado sem os servicos"
 new_home faltando

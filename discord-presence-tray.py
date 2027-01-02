@@ -243,6 +243,61 @@ def restart_daemon():
         Tray.current.refresh_soon()
 
 
+def own_appimage():
+    """The AppImage file this tray runs from, or None. APPIMAGE alone proves
+    nothing: a terminal that is an AppImage hands its own to what it starts."""
+    image, appdir = os.environ.get("APPIMAGE"), os.environ.get("APPDIR")
+    if image and appdir and pathlib.Path(appdir).resolve() in pathlib.Path(__file__).resolve().parents:
+        return image
+    return None
+
+
+def service_missing(unit):
+    """No such service, or the empty file that the AppImage's install left up
+    to 1.6.1, which systemd calls masked. A mask made by hand does not count."""
+    path = HOME / ".config/systemd/user" / unit
+    if path.is_file() and path.stat().st_size == 0:
+        return True
+    return systemctl("show", "-p", "LoadState", "--value", unit).stdout.strip() == "not-found"
+
+
+def install_appimage(image):
+    """Run the AppImage's `install`: the app goes to ~/.local/bin, with both
+    services. Returns what went wrong, "" when nothing did."""
+    try:
+        done = run(image, "install", timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as problem:
+        return str(problem)
+    if done.returncode:
+        return (done.stderr.strip().splitlines() or [f"exit code {done.returncode}"])[-1]
+    return ""
+
+
+def file_version(path):
+    """(1, 6, 4) from the VERSION line of a daemon file, None without one."""
+    try:
+        found = re.search(r'^VERSION = "(\d+(?:\.\d+)*)"$', path.read_text(errors="replace"), re.M)
+    except OSError:
+        return None
+    return tuple(int(part) for part in found.group(1).split(".")) if found else None
+
+
+def update_installed_copy():
+    """The copy in ~/.local/bin stays behind when the AppImage is updated, and
+    it is the one load_daemon() reads: the tray would offer the same update
+    again, forever. An AppImage that is newer brings it along."""
+    image = own_appimage()
+    mine = file_version(pathlib.Path(__file__).resolve().parent / APP)
+    copy = file_version(HOME / ".local/bin" / f"{APP}.py")
+    if not (image and mine and copy and copy < mine):
+        return
+    problem = install_appimage(image)
+    if problem:
+        notify(f"Could not update the copy in ~/.local/bin: {problem}", icon="dialog-error")
+    else:
+        systemctl("--no-block", "try-restart", SERVICE)
+
+
 def reload_daemon(daemon):
     """Apply a config change without restarting, when the daemon allows it.
 
@@ -1946,16 +2001,30 @@ class Tray:
         if unit == str(os.getpid()):
             systemctl("--no-block", "restart", TRAY_SERVICE)
             return
-        if os.environ.get("APPIMAGE"):
-            os.execv(os.environ["APPIMAGE"], [os.environ["APPIMAGE"], "tray"])
+        image = own_appimage()
+        if image:
+            os.execv(image, [image, "tray"])
         os.execv(sys.executable, [sys.executable, str(pathlib.Path(__file__).resolve())]
                  + sys.argv[1:])
 
     # ------------------------------------------------------------- actions
+    def service_ready(self, unit):
+        """An AppImage that was only opened has no services: the first click
+        that needs one installs them. False when that failed, and says why."""
+        image = own_appimage()
+        if not image or not service_missing(unit):
+            return True
+        problem = install_appimage(image)
+        if problem:
+            notify(f"Could not install the services: {problem}", icon="dialog-error")
+            return False
+        notify("Discord Presence is now installed in ~/.local/bin.")
+        return True
+
     def on_toggle_service(self, *_):
         if service_active():
             systemctl("--no-block", "stop", SERVICE)
-        else:
+        elif self.service_ready(SERVICE):
             if self.pause_until() is not None:  # starting by hand ends a pause
                 self.resume(quiet=True)
             systemctl("--no-block", "start", SERVICE)
@@ -1963,19 +2032,24 @@ class Tray:
         self.refresh_soon()
 
     def on_restart(self, *_):
-        restart_daemon()
-        notify("Daemon restarted.")
+        if self.service_ready(SERVICE):
+            restart_daemon()
+            notify("Daemon restarted.")
         self.refresh()
 
     def on_boot_toggled(self, item):
-        if self.updating:
-            return
-        systemctl("enable" if item.get_active() else "disable", SERVICE)
+        if not self.updating:
+            self.set_enabled(SERVICE, item.get_active())
 
     def on_login_toggled(self, item):
-        if self.updating:
+        if not self.updating:
+            self.set_enabled(TRAY_SERVICE, item.get_active())
+
+    def set_enabled(self, unit, on):
+        if on and not self.service_ready(unit):
+            self.refresh()  # takes the tick back
             return
-        systemctl("enable" if item.get_active() else "disable", TRAY_SERVICE)
+        systemctl("enable" if on else "disable", unit)
 
     def on_app_toggled(self, item, proc):
         if self.updating:
@@ -2387,6 +2461,7 @@ def main():
     if already_running():
         print("the tray is already running", file=sys.stderr)
         return
+    update_installed_copy()
     ensure_menu_entry()
     Tray()
     Gtk.main()

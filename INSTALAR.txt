@@ -62,7 +62,7 @@ Arch / Manjaro / EndeavourOS / CachyOS:
 Qualquer outra distro (AppImage):
     chmod +x DiscordPresence-*.AppImage
     ./DiscordPresence-*.AppImage install    # copia para ~/.local/bin, com os servicos
-    ./DiscordPresence-*.AppImage            # sem instalar: abre so a bandeja
+    ./DiscordPresence-*.AppImage            # so abrir: a bandeja, e o Start daemon dela instala
     ./DiscordPresence-*.AppImage daemon     # sem instalar: so o daemon
 
 Depois, uma vez, SEM root:

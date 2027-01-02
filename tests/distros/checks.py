@@ -17,7 +17,9 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -30,7 +32,7 @@ CONFIG = HOME / ".config" / "discord-game-presence.json"
 STATUS = RUN / "discord-game-presence" / "status.json"
 CLIENT = "111111111111111111"
 EXE = r"Z:\Games\Jogo Falso\fakegame.exe"
-KIND = sys.argv[1] if len(sys.argv) > 1 else "script"   # script | package | appimage
+KIND = sys.argv[1] if len(sys.argv) > 1 else "script"   # script | package | appimage | opened
 FAILED = []
 
 
@@ -251,7 +253,64 @@ def check_tray():
     user("stop", "discord-game-presence-tray.service")
 
 
+# --------------------------------------------------------------- appimage
+def open_appimage():
+    """A double click on the AppImage. In a group of its own: without FUSE the
+    AppImage is one process and the tray is another."""
+    return subprocess.Popen([str(HOME / "app.AppImage")], start_new_session=True,
+                            env=dict(os.environ, DISPLAY=":99", GDK_BACKEND="x11"),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def close(tray):
+    os.killpg(tray.pid, signal.SIGTERM)
+    tray.wait()
+
+
+def check_opened_appimage():
+    """An AppImage that was only opened, never installed: Start daemon in its
+    menu sets everything up, and a newer AppImage updates what that installed."""
+    def pid():
+        return user("show", "-p", "MainPID", "--value", "discord-game-presence.service").stdout.strip()
+
+    check = "AppImage just opened, Start daemon works"
+    host = FakeHost()
+    tray = open_appimage()
+    try:
+        if not wait(lambda: host.items, 25):
+            result(check, False, "the tray never showed up")
+            return
+        name, path = host.items[0]
+        menu = host.prop(name, path, "Menu")
+        start = wait(lambda: next((i for i, t in host.layout(name, menu).items()
+                                   if t == "Start daemon"), None), 10)
+        if start is None:
+            result(check, False, "no Start daemon in the menu")
+            return
+        host.click(name, menu, start)
+        active = wait(lambda: user("is-active", "discord-game-presence.service").stdout.strip() == "active", 20)
+        result(check, bool(active), user("status", "discord-game-presence.service", "--no-pager").stdout[-300:])
+        if not active:
+            return
+    finally:
+        close(tray)
+
+    # what an update of the AppImage leaves behind: a copy of the old version
+    copy = HOME / ".local/bin/discord-game-presence.py"
+    version, before = sh(str(copy), "--version").stdout.strip(), pid()
+    copy.write_text(re.sub(r'(?m)^VERSION = ".*"$', 'VERSION = "1.0.0"', copy.read_text(), count=1))
+    tray = open_appimage()
+    followed = wait(lambda: sh(str(copy), "--version").stdout.strip() == version, 20)
+    restarted = wait(lambda: pid() not in ("0", before), 20)
+    result("a newer AppImage updates the copy it installed", bool(followed and restarted),
+           f"{sh(str(copy), '--version').stdout.strip()}, pid {before} to {pid()}")
+    close(tray)
+
+
 def main():
+    if KIND == "opened":   # runs before the AppImage's install, see inside.sh
+        check_opened_appimage()
+        sys.exit(1 if FAILED else 0)
     check_daemon()
     check_tray()
     print(f"SUMMARY|{KIND}|{'fail' if FAILED else 'ok'}|{', '.join(FAILED)}", flush=True)

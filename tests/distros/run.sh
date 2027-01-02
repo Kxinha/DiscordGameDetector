@@ -6,8 +6,7 @@
 # a normal user with a real `systemctl --user` manager and session bus, and a
 # headless X server. Nothing of this PC is touched (rootless podman).
 #
-#   tests/distros/run.sh                 # all distros, script + package installs,
-#                                        # and the AppImage on Fedora and openSUSE
+#   tests/distros/run.sh                 # all distros: script, package and AppImage
 #   tests/distros/run.sh fedora arch     # some of them
 #
 # Uses dist/ as the release (run packaging/build.sh first). Writes
@@ -75,8 +74,7 @@ for entry in "${DISTROS[@]}"; do
     echo "== $name"
     build_image "$name" "$base" "$pkgs" || { echo "  image build failed"; continue; }
     run_one "$name" script
-    case "$name" in opensuse*) ;; *) run_one "$name" package ;; esac
-    # openSUSE has no package of its own here, so the README sends it to the AppImage
-    case "$name" in opensuse*|fedora) run_one "$name" appimage ;; esac
+    case "$name" in opensuse*) ;; *) run_one "$name" package ;; esac  # openSUSE has none here
+    run_one "$name" appimage
 done
 python3 "$HERE/report.py" "$OUT/results.tsv" "$SRC"

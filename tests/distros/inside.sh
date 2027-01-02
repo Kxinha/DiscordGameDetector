@@ -33,6 +33,10 @@ if [ "$KIND" = script ]; then
 elif [ "$KIND" = appimage ]; then
     # the AppImage carries the app, Python and GTK come from the distro
     case "$DISTRO" in
+        arch)      sudo pacman -S --noconfirm --needed python iproute2 python-gobject gtk3 \
+                       libayatana-appindicator librsvg ;;
+        ubuntu*|debian*) sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+                       python3 iproute2 python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 librsvg2-common ;;
         fedora)    sudo dnf install -y python3 iproute python3-gobject gtk3 libappindicator-gtk3 librsvg2 ;;
         opensuse*) sudo zypper --non-interactive install python3 iproute2 python3-gobject gtk3 \
                        libayatana-appindicator3-1 typelib-1_0-AyatanaAppIndicator3-0_1 ;;
@@ -42,8 +46,15 @@ elif [ "$KIND" = appimage ]; then
     res "Python and GTK come from the distro" "$([ $code = 0 ] && echo ok || echo fail)" "$(tail -2 /tmp/install.log | tr '\n' ' ')"
     [ $code = 0 ] || { echo "SUMMARY|$KIND|fail|dependencies"; exit 1; }
     cp /rel/DiscordPresence-*.AppImage app.AppImage && chmod +x app.AppImage
-    # what the README says; a container has no FUSE and its /tmp is noexec
-    TMPDIR=~ APPIMAGE_EXTRACT_AND_RUN=1 ./app.AppImage install > /tmp/install.log 2>&1
+    # a container has no FUSE and its /tmp is noexec
+    image_env=(env TMPDIR="$HOME" APPIMAGE_EXTRACT_AND_RUN=1)
+    # first what many people do, just open it and use the menu; then clean up
+    "${image_env[@]}" python3 /src/tests/distros/checks.py opened
+    systemctl --user disable --now "${UNITS[@]}" > /dev/null 2>&1
+    rm -f ~/.local/bin/discord-*.py ~/.config/systemd/user/discord-game-presence*.service
+    systemctl --user daemon-reload
+    # and what the README says
+    "${image_env[@]}" ./app.AppImage install > /tmp/install.log 2>&1
     code=$?
     res "AppImage install exits 0" "$([ $code = 0 ] && echo ok || echo fail)" "$(tail -3 /tmp/install.log | tr '\n' ' ')"
     systemctl --user enable "${UNITS[@]}" > /tmp/enable.log 2>&1 || cat /tmp/enable.log

@@ -4,6 +4,17 @@ Release notes for each version. GitHub Actions publishes the section of a
 version as the notes of its release (see docs/RELEASING.md). Older versions
 are described on the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases).
 
+## 1.6.4
+
+The AppImage opens on Ubuntu and Debian, and Start daemon works in it.
+
+* On Ubuntu, Debian and the distros based on them, opening the AppImage showed nothing at all. Its start script had a command that their shell (dash) treats as a fatal error, in every version since 1.0.0. `install` and `daemon` were not affected.
+* Opening the AppImage without running `install` showed the tray, but **Start daemon** did nothing, because the service it starts was not there. The first click now installs the app in `~/.local/bin` with both services, the same as `install`, and starts the daemon. **Restart daemon**, **Start at boot** and **Start tray at login** do it too, and a notification says why if the install fails.
+* An updated AppImage left that installed copy on the old version, so the tray could offer the same update again and again. A newer AppImage now updates the copy when it opens.
+* After an update, a tray started from a terminal that is itself an AppImage comes back instead of opening that terminal.
+* The distro matrix now opens the AppImage and clicks **Start daemon** on all six distros. The results are in [docs/TESTING.md](https://github.com/Kxinha/DiscordGameDetector/blob/main/docs/TESTING.md).
+* No Ubuntu, no Debian e nos derivados deles, abrir o AppImage não mostrava nada, e isso vinha desde a 1.0.0. Agora a bandeja abre, e o **Start daemon** dela, que não fazia nada sem o `install`, instala os serviços no primeiro clique e liga o daemon. Abrir um AppImage mais novo atualiza também a cópia instalada.
+
 ## 1.6.3
 
 Tests and instructions only, the program is the same as 1.6.2.

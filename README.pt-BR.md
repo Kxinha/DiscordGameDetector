@@ -125,7 +125,7 @@ Baixe da [página de releases](https://github.com/Kxinha/DiscordGameDetector/rel
 | **Arch**, Manjaro, EndeavourOS, CachyOS | `.pkg.tar.zst` | `sudo pacman -U ./discord-game-presence-*-any.pkg.tar.zst` |
 | Qualquer outra | `.AppImage` | `chmod +x DiscordPresence-*.AppImage && ./DiscordPresence-*.AppImage install` |
 
-Cada release é testada no Arch, Ubuntu 24.04 e 26.04, Debian 13, Fedora e openSUSE Tumbleweed, pelo script e pelo pacote, pelo AppImage no Fedora e no openSUSE, e numa VM Ubuntu de verdade. Veja a [matriz de testes](docs/TESTING.md).
+Cada release é testada no Arch, Ubuntu 24.04 e 26.04, Debian 13, Fedora e openSUSE Tumbleweed, pelo script, pelo pacote e pelo AppImage, e numa VM Ubuntu de verdade. Veja a [matriz de testes](docs/TESTING.md).
 
 Depois, uma vez, sem root:
 
@@ -138,8 +138,10 @@ O `.AppImage` carrega o código do projeto mas usa o **Python e o GTK do
 sistema** — empacotar GTK inteiro passaria de 100 MB e ainda quebraria a
 integração com o tema de ícones do desktop, que é justamente o que a bandeja
 usa. O `install` copia tudo para `~/.local/bin` com os dois serviços, que os
-comandos acima ligam. Sem ele, abrir o AppImage mostra só a bandeja, e
-`./DiscordPresence-*.AppImage daemon` roda só o daemon.
+comandos acima ligam. Se você só abrir o AppImage, aparece a bandeja, e o
+**Start daemon** do menu faz essa mesma instalação e liga o daemon (desde a
+1.6.4). Abrir um AppImage mais novo também atualiza a cópia de `~/.local/bin`.
+`./DiscordPresence-*.AppImage daemon` roda só o daemon, sem instalar nada.
 
 ### Script (instala também o Vesktop)
 
@@ -263,7 +265,7 @@ O que é baixado depende de como você instalou, e o menu **Updates** mostra qua
 |---|---|
 | `install.sh` (`~/.local/bin`) | baixa os dois scripts e as units, guarda os antigos em `~/.local/share/discord-game-presence/backup/<versão>/`, troca e reinicia daemon e bandeja. Sem senha |
 | pacote `.pkg.tar.zst`, `.deb`, `.rpm` | baixa o pacote da release e instala com `pkexec` (a janela de senha do sistema) |
-| AppImage | troca o arquivo `.AppImage` pelo novo |
+| AppImage | troca o arquivo `.AppImage` pelo novo, que ao abrir atualiza também a cópia de `~/.local/bin`, se houver |
 | clone do git ou cópia à mão | só avisa e abre a página da release; nunca sobrescreve |
 
 Nada é instalado sem conferir o **sha256** do `SHA256SUMS` da release (ou o

@@ -11,7 +11,8 @@ export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/sha
 
 case "${1:-tray}" in
     daemon)  shift; exec "$HERE/usr/bin/discord-game-presence" "$@" ;;
-    tray)    shift 2>/dev/null || true; exec "$HERE/usr/bin/discord-presence-tray" "$@" ;;
+    # o dash (sh do Debian e do Ubuntu) encerra o script num shift sem argumento
+    tray)    [ $# -eq 0 ] || shift; exec "$HERE/usr/bin/discord-presence-tray" "$@" ;;
     install)
         # copia para ~/.local, com os dois servicos, para nao depender do AppImage
         set -e
