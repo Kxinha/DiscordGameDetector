@@ -14,7 +14,7 @@ import sys
 TSV = pathlib.Path(sys.argv[1])
 SRC = pathlib.Path(sys.argv[2])
 VERSION = re.search(r'^VERSION = "(.*)"$', (SRC / "discord-game-presence.py").read_text(), re.M).group(1)
-KINDS = {"script": "script", "package": "package"}
+KINDS = {"script": "script", "package": "package", "appimage": "AppImage"}
 
 rows = [line.split("\t") for line in TSV.read_text().splitlines() if line.strip()]
 rows = [(r + [""] * 5)[:5] for r in rows]
@@ -42,7 +42,7 @@ md = [f"# Tested distributions\n",
       f"Version **{VERSION}**, run on {today} with `tests/distros/run.sh`.\n",
       "Each distro runs in a container with **systemd as PID 1**, a normal user with a real "
       "`systemctl --user` manager and session bus, and a headless X server. The app is installed "
-      "the two ways the README offers (the `curl | bash` installer and the native package), then "
+      "the ways the README offers (the `curl | bash` installer, the native package and the AppImage), then "
       "used the way a person uses it: a fake game is started and must reach a fake Discord socket, "
       "the tray must register with a StatusNotifier host (the protocol Plasma uses) and its menu is "
       "clicked over D-Bus. Nothing touches a real Discord account.\n",

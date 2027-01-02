@@ -510,13 +510,13 @@ class Suggestions(unittest.TestCase):
         restarts = []
         patch(self, tray, restart_daemon=lambda: restarts.append(1),
               service_active=lambda: True)
-        code = ("import signal, sys, time\n"
-                "def hup(*_):\n"
-                "    open(sys.argv[1], 'w').write('hup')\n"
-                "    sys.exit(0)\n"
-                "signal.signal(signal.SIGHUP, hup)\n"
+        # bloqueado ate o sigwait, o sinal nao se perde se chegar antes da espera
+        # (com um handler e um sleep, 1 em 500 chegava e o processo so acordava no fim)
+        code = ("import signal, sys\n"
+                "signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGHUP])\n"
                 "print('pronto', flush=True)\n"
-                "time.sleep(30)\n")
+                "signal.sigwait([signal.SIGHUP])\n"
+                "open(sys.argv[1], 'w').write('hup')\n")
         daemon = subprocess.Popen([sys.executable, "-c", code, str(got), "discord-game-presence"],
                                   stdout=subprocess.PIPE, text=True)
         self.addCleanup(daemon.wait)

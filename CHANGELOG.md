@@ -4,6 +4,15 @@ Release notes for each version. GitHub Actions publishes the section of a
 version as the notes of its release (see docs/RELEASING.md). Older versions
 are described on the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases).
 
+## 1.6.3
+
+Tests and instructions only, the program is the same as 1.6.2.
+
+* The README command for the AppImage is now `install`, which sets up the daemon and the tray. Just opening the AppImage shows only the tray.
+* The distro matrix also installs from the AppImage, on Fedora and openSUSE, so a broken `install` like the one of [#1](https://github.com/Kxinha/DiscordGameDetector/issues/1) is caught before a release. The results are in [docs/TESTING.md](https://github.com/Kxinha/DiscordGameDetector/blob/main/docs/TESTING.md).
+* A unit test that failed about once in 500 runs on a busy machine no longer does.
+* Só testes e instruções, o programa é o mesmo da 1.6.2. O README agora manda usar o `install` do AppImage, que deixa o daemon e a bandeja prontos, e a matriz de testes passou a cobrir o AppImage.
+
 ## 1.6.2
 
 Installing from the AppImage now sets up working services.

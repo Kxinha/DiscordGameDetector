@@ -147,11 +147,11 @@ From the [releases page](https://github.com/Kxinha/DiscordGameDetector/releases)
 | **Arch**, Manjaro, EndeavourOS, CachyOS | `.pkg.tar.zst` | `sudo pacman -U ./discord-game-presence-*-any.pkg.tar.zst` |
 | **Debian**, Ubuntu, Mint, Pop!_OS | `.deb` | `sudo apt install ./discord-game-presence_*_all.deb` |
 | **Fedora**, RHEL, Nobara | `.rpm` | `sudo dnf install ./discord-game-presence-*.noarch.rpm` |
-| Anything else | `.AppImage` | `chmod +x DiscordPresence-*.AppImage && ./DiscordPresence-*.AppImage` |
+| Anything else | `.AppImage` | `chmod +x DiscordPresence-*.AppImage && ./DiscordPresence-*.AppImage install` |
 
-Every release is tested on Arch, Ubuntu 24.04 and 26.04, Debian 13, Fedora and openSUSE Tumbleweed, with both the script and the package, plus a real Ubuntu VM. See the [test matrix](docs/TESTING.md).
+Every release is tested on Arch, Ubuntu 24.04 and 26.04, Debian 13, Fedora and openSUSE Tumbleweed, with both the script and the package, the AppImage on Fedora and openSUSE, plus a real Ubuntu VM. See the [test matrix](docs/TESTING.md).
 
-After a package install, once, without root:
+After a package or AppImage install, once, without root:
 
 ```bash
 systemctl --user enable --now discord-game-presence.service
@@ -159,9 +159,10 @@ systemctl --user enable --now discord-game-presence-tray.service
 ```
 
 The AppImage uses the system's Python and GTK (bundling GTK would pass 100 MB
-and break the icon theme). `./DiscordPresence-*.AppImage daemon` runs only the
-daemon. `./DiscordPresence-*.AppImage install` copies everything to
-`~/.local/bin` and adds both services, which the two commands above turn on.
+and break the icon theme). `install` copies everything to `~/.local/bin` and adds
+both services, which the two commands above turn on. Without it, opening the
+AppImage shows only the tray, and `./DiscordPresence-*.AppImage daemon` runs only
+the daemon.
 
 ### Which Discord client
 

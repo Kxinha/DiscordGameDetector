@@ -3,10 +3,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Runs inside the container as the normal user "tester" (real systemd user
-# manager and session bus). $1 = script | package, $2 = distro name.
+# manager and session bus). $1 = script | package | appimage, $2 = distro name.
 set -u
 KIND="$1"; DISTRO="$2"
 res() { echo "RESULT|$1|$2|${3:-}"; }
+UNITS=(discord-game-presence.service discord-game-presence-tray.service)
+# is-enabled exits 0 when only one of them is, so look at what it says of both
+units_enabled() {
+    res "daemon and tray units enabled" \
+        "$([ "$(systemctl --user is-enabled "${UNITS[@]}" 2>/dev/null)" = $'enabled\nenabled' ] && echo ok || echo fail)" \
+        "$(systemctl --user is-enabled "${UNITS[@]}" 2>&1 | tr '\n' ' ')"
+}
 export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
 cd ~
 
@@ -22,8 +29,25 @@ if [ "$KIND" = script ]; then
     res "dependencies installed with the distro's package manager" \
         "$(grep -q 'instalando dependencias' /tmp/install.log && echo ok || echo fail)" \
         "$(grep 'instalando dependencias' /tmp/install.log | head -1)"
-    res "daemon and tray units enabled" \
-        "$(systemctl --user is-enabled discord-game-presence.service discord-game-presence-tray.service >/dev/null && echo ok || echo fail)"
+    units_enabled
+elif [ "$KIND" = appimage ]; then
+    # the AppImage carries the app, Python and GTK come from the distro
+    case "$DISTRO" in
+        fedora)    sudo dnf install -y python3 iproute python3-gobject gtk3 libappindicator-gtk3 librsvg2 ;;
+        opensuse*) sudo zypper --non-interactive install python3 iproute2 python3-gobject gtk3 \
+                       libayatana-appindicator3-1 typelib-1_0-AyatanaAppIndicator3-0_1 ;;
+        *)         false ;;
+    esac > /tmp/install.log 2>&1
+    code=$?
+    res "Python and GTK come from the distro" "$([ $code = 0 ] && echo ok || echo fail)" "$(tail -2 /tmp/install.log | tr '\n' ' ')"
+    [ $code = 0 ] || { echo "SUMMARY|$KIND|fail|dependencies"; exit 1; }
+    cp /rel/DiscordPresence-*.AppImage app.AppImage && chmod +x app.AppImage
+    # what the README says; a container has no FUSE and its /tmp is noexec
+    TMPDIR=~ APPIMAGE_EXTRACT_AND_RUN=1 ./app.AppImage install > /tmp/install.log 2>&1
+    code=$?
+    res "AppImage install exits 0" "$([ $code = 0 ] && echo ok || echo fail)" "$(tail -3 /tmp/install.log | tr '\n' ' ')"
+    systemctl --user enable "${UNITS[@]}" > /tmp/enable.log 2>&1 || cat /tmp/enable.log
+    units_enabled
 else
     case "$DISTRO" in
         arch)        sudo pacman -U --noconfirm /rel/*.pkg.tar.zst ;;

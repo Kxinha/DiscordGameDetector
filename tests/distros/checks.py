@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Checks run inside a distro container, as a normal user with a real systemd
-user manager and session bus, after the app was installed (script or package).
+user manager and session bus, after the app was installed (script, package or AppImage).
 
 Everything goes through the installed services, the way a user runs them:
 the daemon publishes a fake game to a fake Discord socket, the tray registers
@@ -30,7 +30,7 @@ CONFIG = HOME / ".config" / "discord-game-presence.json"
 STATUS = RUN / "discord-game-presence" / "status.json"
 CLIENT = "111111111111111111"
 EXE = r"Z:\Games\Jogo Falso\fakegame.exe"
-KIND = sys.argv[1] if len(sys.argv) > 1 else "script"   # script | package
+KIND = sys.argv[1] if len(sys.argv) > 1 else "script"   # script | package | appimage
 FAILED = []
 
 
@@ -228,7 +228,7 @@ def check_tray():
             host.click(name, menu, resume)
         result("Resume brings it back", bool(resume) and bool(wait(lambda: not status().get("paused"), 10)))
 
-    if KIND == "script":
+    if KIND != "package":   # the script and the AppImage install under ~/.local
         entry = HOME / ".local/share/applications/discord-presence-tray.desktop"
         ok = entry.exists()
         detail = ""

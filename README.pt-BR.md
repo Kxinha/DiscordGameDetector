@@ -123,9 +123,9 @@ Baixe da [página de releases](https://github.com/Kxinha/DiscordGameDetector/rel
 | **Fedora**, RHEL, Nobara | `.rpm` | `sudo dnf install ./discord-game-presence-*.noarch.rpm` |
 | **Debian**, Ubuntu, Mint, Pop!_OS | `.deb` | `sudo apt install ./discord-game-presence_*_all.deb` |
 | **Arch**, Manjaro, EndeavourOS, CachyOS | `.pkg.tar.zst` | `sudo pacman -U ./discord-game-presence-*-any.pkg.tar.zst` |
-| Qualquer outra | `.AppImage` | `chmod +x DiscordPresence-*.AppImage && ./DiscordPresence-*.AppImage` |
+| Qualquer outra | `.AppImage` | `chmod +x DiscordPresence-*.AppImage && ./DiscordPresence-*.AppImage install` |
 
-Cada release é testada no Arch, Ubuntu 24.04 e 26.04, Debian 13, Fedora e openSUSE Tumbleweed, pelo script e pelo pacote, e numa VM Ubuntu de verdade. Veja a [matriz de testes](docs/TESTING.md).
+Cada release é testada no Arch, Ubuntu 24.04 e 26.04, Debian 13, Fedora e openSUSE Tumbleweed, pelo script e pelo pacote, pelo AppImage no Fedora e no openSUSE, e numa VM Ubuntu de verdade. Veja a [matriz de testes](docs/TESTING.md).
 
 Depois, uma vez, sem root:
 
@@ -137,9 +137,9 @@ systemctl --user enable --now discord-game-presence-tray.service
 O `.AppImage` carrega o código do projeto mas usa o **Python e o GTK do
 sistema** — empacotar GTK inteiro passaria de 100 MB e ainda quebraria a
 integração com o tema de ícones do desktop, que é justamente o que a bandeja
-usa. Ele aceita `./DiscordPresence-*.AppImage daemon` para rodar só o daemon e
-`install` para copiar tudo para `~/.local/bin` com os dois serviços, que os
-comandos acima ligam.
+usa. O `install` copia tudo para `~/.local/bin` com os dois serviços, que os
+comandos acima ligam. Sem ele, abrir o AppImage mostra só a bandeja, e
+`./DiscordPresence-*.AppImage daemon` roda só o daemon.
 
 ### Script (instala também o Vesktop)
 
